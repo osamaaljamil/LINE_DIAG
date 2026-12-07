@@ -4,159 +4,124 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Line Diagnostic — Industrial Engineering v1</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
-          }
-        }
-      }
-    };
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
-    }
-  </script>
-  <style>
-    body { font-family: 'Inter', system-ui, sans-serif; background-color: #f8fafc; color: #0f172a; }
-    .tabular-nums { font-variant-numeric: tabular-nums; }
-    .math-block { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.8125rem; line-height: 1.6; }
-    .tab-btn.active { background-color: #0f172a; color: #ffffff; }
-    .tab-btn:not(.active) { color: #475569; }
-    .tab-btn:not(.active):hover { background-color: #e2e8f0; color: #0f172a; }
-    @media print {
-      body { background: #ffffff !important; color: #000000 !important; font-size: 11px; }
-      .no-print { display: none !important; }
-      .print-only { display: block !important; }
-      #print-report { display: block !important; }
-      main { display: none !important; }
-      @page { margin: 0.5in; size: letter portrait; }
-    }
-    .print-only { display: none; }
-  </style>
+  <link rel="stylesheet" href="./styles.css" />
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#0f172a" />
 </head>
-<body class="min-h-screen flex flex-col">
+<body>
 
   <!-- Toast notification -->
-  <div id="toast" class="no-print fixed bottom-4 right-4 z-50 hidden max-w-sm rounded-lg bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-lg transition-opacity duration-200"></div>
+  <div id="toast" class="no-print toast hidden"></div>
 
   <!-- Top Header -->
-  <header class="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-    <div class="mx-auto max-w-7xl px-4 py-3 sm:px-6">
+  <header class="no-print site-header">
+    <div class="container header-inner">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3">
-          <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white font-mono text-sm font-bold">LD</div>
+          <div class="brand-mark">LD</div>
           <div>
             <div class="flex items-center gap-2">
-              <h1 class="text-base font-bold tracking-tight text-slate-900 sm:text-lg">Line Diagnostic</h1>
-              <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">v1.0 · Textbook-Verified</span>
+              <h1 class="brand-title">Line Diagnostic</h1>
+              <span class="status-pill">v1.0 · Textbook-Verified</span>
             </div>
-            <p class="text-xs text-slate-500">Shop-Floor Triage · OEE · Bottleneck · RPW Balancing · TOC Mix</p>
+            <p class="brand-subtitle">Shop-Floor Triage · OEE · Bottleneck · RPW Balancing · TOC Mix</p>
           </div>
         </div>
         <div class="flex items-center gap-2">
-          <button id="btn-print-report" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-            <i data-lucide="printer" class="h-3.5 w-3.5"></i>
+          <a href="./tests.html" class="btn btn-secondary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>Test Suite</span>
+          </a>
+          <button id="btn-print-report" type="button" class="btn btn-secondary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
             <span>1-Page PDF</span>
           </button>
-          <button id="btn-reset-sample" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
-            <i data-lucide="rotate-ccw" class="h-3.5 w-3.5"></i>
+          <button id="btn-reset-sample" type="button" class="btn btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
             <span>Sample Data</span>
           </button>
         </div>
       </div>
 
       <!-- Navigation Bar -->
-      <nav class="mt-3 flex items-center gap-1 overflow-x-auto pb-1" aria-label="Main navigation">
-        <button type="button" data-tab="triage" class="tab-btn active whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors">1. Triage &amp; Diagnosis</button>
-        <button type="button" data-tab="oee" class="tab-btn whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors">2. OEE Loss Tree</button>
-        <button type="button" data-tab="bottleneck" class="tab-btn whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors">3. Bottleneck</button>
-        <button type="button" data-tab="balancing" class="tab-btn whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors">4. Line Balancing (RPW)</button>
-        <button type="button" data-tab="toc" class="tab-btn whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors">5. TOC Mix</button>
-        <button type="button" data-tab="validation" class="tab-btn whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors">
-          6. Validation <span id="nav-val-badge" class="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">3/3</span>
+      <nav class="nav-bar" aria-label="Main navigation">
+        <button type="button" data-tab="triage" class="tab-btn active">1. Triage &amp; Diagnosis</button>
+        <button type="button" data-tab="oee" class="tab-btn">2. OEE Loss Tree</button>
+        <button type="button" data-tab="bottleneck" class="tab-btn">3. Bottleneck</button>
+        <button type="button" data-tab="balancing" class="tab-btn">4. Line Balancing (RPW)</button>
+        <button type="button" data-tab="toc" class="tab-btn">5. TOC Mix</button>
+        <button type="button" data-tab="validation" class="tab-btn">
+          6. Validation <span id="nav-val-badge" class="nav-val-badge pass">3/3</span>
         </button>
-        <button type="button" data-tab="data" class="tab-btn whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors">7. Data &amp; CSV</button>
+        <button type="button" data-tab="data" class="tab-btn">7. Data &amp; CSV</button>
       </nav>
     </div>
   </header>
 
   <!-- Main Workspace -->
-  <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6">
+  <main class="container main-workspace">
 
     <!-- Persistent Live KPI Strip -->
-    <section class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Line OEE</div>
-        <div id="kpi-oee" class="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">—</div>
-        <div id="kpi-oee-sub" class="mt-0.5 text-[11px] text-slate-500">A × P × Q</div>
+    <section class="mb-5 grid grid-cols-2 sm-grid-cols-4 gap-3">
+      <div class="card-compact">
+        <div class="kpi-label">Line OEE</div>
+        <div id="kpi-oee" class="kpi-value tabular-nums">—</div>
+        <div id="kpi-oee-sub" class="kpi-sub">A × P × Q</div>
       </div>
-      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Constraint Station</div>
-        <div id="kpi-bn" class="mt-1 truncate text-lg font-bold text-rose-700">—</div>
-        <div id="kpi-bn-sub" class="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums">—</div>
+      <div class="card-compact">
+        <div class="kpi-label">Constraint Station</div>
+        <div id="kpi-bn" class="kpi-value-sm truncate text-rose-700" style="font-family: var(--font-sans);">—</div>
+        <div id="kpi-bn-sub" class="kpi-sub font-mono tabular-nums">—</div>
       </div>
-      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">RPW Line Efficiency</div>
-        <div id="kpi-eff" class="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">—</div>
-        <div id="kpi-eff-sub" class="mt-0.5 text-[11px] text-slate-500">Balance Delay</div>
+      <div class="card-compact">
+        <div class="kpi-label">RPW Line Efficiency</div>
+        <div id="kpi-eff" class="kpi-value tabular-nums">—</div>
+        <div id="kpi-eff-sub" class="kpi-sub">Balance Delay</div>
       </div>
-      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">TOC Margin Trap Saved</div>
-        <div id="kpi-toc" class="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">—</div>
-        <div id="kpi-toc-sub" class="mt-0.5 text-[11px] text-slate-500">vs. unit-margin mix</div>
+      <div class="card-compact">
+        <div class="kpi-label">TOC Margin Trap Saved</div>
+        <div id="kpi-toc" class="kpi-value tabular-nums text-emerald-700">—</div>
+        <div id="kpi-toc-sub" class="kpi-sub">vs. unit-margin mix</div>
       </div>
     </section>
 
     <!-- TAB 1: SYMPTOM TRIAGE & DIAGNOSIS -->
     <section id="tab-triage" class="tab-panel space-y-5">
-      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <!-- Left: Guided Symptom Triage -->
-        <div class="lg:col-span-5 space-y-4">
-          <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Symptom Triage</h2>
+        <div class="lg-col-span-5 space-y-4">
+          <div class="card">
+            <h2 class="section-heading">Symptom Triage</h2>
             <p class="mt-1 text-xs text-slate-500">Select the primary shop-floor symptom, answer 2–3 quick checks, and jump straight to the right engineering method.</p>
 
             <div id="triage-symptoms" class="mt-4 grid grid-cols-1 gap-2">
               <!-- Populated by JS -->
             </div>
 
-            <div id="triage-questions-box" class="mt-4 hidden rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <div class="flex items-center justify-between">
+            <div id="triage-questions-box" class="mt-4 hidden subbox-slate">
+              <div class="flex items-center justify-between gap-2">
                 <span id="triage-selected-title" class="text-xs font-bold text-slate-900"></span>
-                <span id="triage-method-path" class="rounded bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-white"></span>
+                <span id="triage-method-path" class="pill-dark"></span>
               </div>
               <div id="triage-questions-list" class="mt-3 space-y-3"></div>
-              <div id="triage-route-card" class="mt-4 hidden rounded-lg border border-blue-200 bg-blue-50 p-3">
-                <div class="text-[11px] font-bold uppercase tracking-wider text-blue-800">Recommended Route</div>
+              <div id="triage-route-card" class="mt-4 hidden subbox-blue">
+                <div class="text-11 font-bold uppercase tracking-wider text-blue-800">Recommended Route</div>
                 <p id="triage-route-text" class="mt-1 text-xs text-slate-800"></p>
-                <button id="triage-go-btn" type="button" class="mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800">
+                <button id="triage-go-btn" type="button" class="btn btn-blue btn-sm mt-2-5">
                   <span>Open Target Module</span>
-                  <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
                 </button>
               </div>
             </div>
           </div>
 
           <!-- Limits Panel -->
-          <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-5 shadow-sm">
+          <div class="card-amber">
             <div class="flex items-center gap-2">
-              <i data-lucide="shield-alert" class="h-4 w-4 text-amber-700"></i>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-700 shrink-0" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               <h2 class="text-sm font-bold text-amber-950">Tool Limits (What v1 Cannot Diagnose)</h2>
             </div>
-            <ul class="mt-2.5 space-y-1.5 text-xs text-amber-950/90 list-disc pl-4">
+            <ul class="limits-list">
               <li><strong>Stochastic variability &amp; starving/blocking:</strong> Uses deterministic cycle times, not discrete-event simulation (Skill 08).</li>
               <li><strong>Defect root causes:</strong> Flags scrap counts and quality loss, but does not run SPC, Gage R&amp;R, or 8D RCA (Skills 09–11, 19).</li>
               <li><strong>Multi-constraint / shifting bottlenecks:</strong> Assumes one primary static constraint per shift.</li>
@@ -167,14 +132,14 @@
         </div>
 
         <!-- Right: Ranked Diagnosis Output -->
-        <div class="lg:col-span-7">
-          <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="lg-col-span-7">
+          <div class="card">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Ranked Diagnostic Findings</h2>
-                <p class="mt-0.5 text-xs text-slate-500">Auto-computed from your active line dataset, balancing model, and product mix.</p>
+                <h2 class="section-heading">Ranked Diagnostic Findings</h2>
+                <p class="mt-0-5 text-xs text-slate-500">Auto-computed from your active line dataset, balancing model, and product mix.</p>
               </div>
-              <span class="rounded-md bg-slate-100 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700">Sorted by impact</span>
+              <span class="pill-mono">Sorted by impact</span>
             </div>
             <div id="diagnosis-list" class="mt-4 space-y-3">
               <!-- Populated by JS -->
@@ -186,143 +151,193 @@
 
     <!-- TAB 2: OEE LOSS TREE (SKILL 24) -->
     <section id="tab-oee" class="tab-panel hidden space-y-5">
-      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <!-- Inputs -->
-        <div class="lg:col-span-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="lg-col-span-4 card">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Shift &amp; Loss Inputs</h2>
-            <span class="font-mono text-[11px] text-slate-500">Skill 24</span>
+            <h2 class="section-heading">Shift &amp; Loss Inputs</h2>
+            <span class="font-mono text-11 text-slate-500">Skill 24</span>
           </div>
           <p class="mt-1 text-xs text-slate-500">Adjust any parameter to run instant what-if scenarios.</p>
 
           <div class="mt-4 grid grid-cols-2 gap-3">
             <div>
-              <label for="oee-shift" class="block text-[11px] font-semibold text-slate-600">Shift Time (min)</label>
-              <input id="oee-shift" type="number" min="1" step="1" class="oee-input mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm focus:border-slate-900 focus:outline-none" />
+              <label for="oee-shift" class="field-label">Shift Time (min)</label>
+              <input id="oee-shift" type="number" min="1" step="1" class="oee-input input-base" />
             </div>
             <div>
-              <label for="oee-planned-stop" class="block text-[11px] font-semibold text-slate-600">Scheduled Lunch (min)</label>
-              <input id="oee-planned-stop" type="number" min="0" step="1" class="oee-input mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm focus:border-slate-900 focus:outline-none" />
+              <label for="oee-planned-stop" class="field-label">Scheduled Lunch (min)</label>
+              <input id="oee-planned-stop" type="number" min="0" step="1" class="oee-input input-base" />
             </div>
             <div>
-              <label for="oee-breakdown" class="block text-[11px] font-semibold text-slate-600">Breakdowns (min)</label>
-              <input id="oee-breakdown" type="number" min="0" step="1" class="oee-input mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm focus:border-slate-900 focus:outline-none" />
+              <label for="oee-breakdown" class="field-label">Breakdowns (min)</label>
+              <input id="oee-breakdown" type="number" min="0" step="1" class="oee-input input-base" />
             </div>
             <div>
-              <label for="oee-changeover" class="block text-[11px] font-semibold text-slate-600">Changeovers (min)</label>
-              <input id="oee-changeover" type="number" min="0" step="1" class="oee-input mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm focus:border-slate-900 focus:outline-none" />
+              <label for="oee-changeover" class="field-label">Changeovers (min)</label>
+              <input id="oee-changeover" type="number" min="0" step="1" class="oee-input input-base" />
             </div>
             <div>
-              <label for="oee-ideal-ct" class="block text-[11px] font-semibold text-slate-600">Ideal Cycle (min/u)</label>
-              <input id="oee-ideal-ct" type="number" min="0.01" step="0.05" class="oee-input mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm focus:border-slate-900 focus:outline-none" />
+              <label for="oee-ideal-ct" class="field-label">Ideal Cycle (min/u)</label>
+              <input id="oee-ideal-ct" type="number" min="0.01" step="0.05" class="oee-input input-base" />
             </div>
             <div>
-              <label for="oee-total-units" class="block text-[11px] font-semibold text-slate-600">Total Units</label>
-              <input id="oee-total-units" type="number" min="0" step="1" class="oee-input mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm focus:border-slate-900 focus:outline-none" />
+              <label for="oee-total-units" class="field-label">Total Units</label>
+              <input id="oee-total-units" type="number" min="0" step="1" class="oee-input input-base" />
             </div>
             <div class="col-span-2">
-              <label for="oee-defects" class="block text-[11px] font-semibold text-slate-600">Defect / Scrap Units</label>
-              <input id="oee-defects" type="number" min="0" step="1" class="oee-input mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm focus:border-slate-900 focus:outline-none" />
+              <label for="oee-defects" class="field-label">Defect / Scrap Units</label>
+              <input id="oee-defects" type="number" min="0" step="1" class="oee-input input-base" />
             </div>
           </div>
 
-          <div class="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-900">Downtime Recovery What-If</div>
+          <!-- Optional Six Big Losses Split Inputs -->
+          <div class="optional-split-box">
+            <div class="flex items-center justify-between">
+              <h3 class="text-11 font-bold uppercase tracking-wider text-slate-700">Optional Six Big Losses Split</h3>
+              <span class="text-10 font-mono text-slate-500">Leave blank = auto</span>
+            </div>
+            <p class="mt-0-5 text-11 text-slate-500">Subdivides Speed &amp; Quality losses without altering A, P, Q, or OEE.</p>
+            <div class="mt-2-5 grid grid-cols-2 gap-3">
+              <div>
+                <label for="oee-minor-stops" class="field-label">Minor Stops (min)</label>
+                <input id="oee-minor-stops" type="number" min="0" step="0.5" placeholder="auto" class="oee-opt-input input-base" />
+              </div>
+              <div>
+                <label for="oee-reduced-speed" class="field-label">Reduced Speed (min)</label>
+                <input id="oee-reduced-speed" type="number" min="0" step="0.5" placeholder="auto" class="oee-opt-input input-base" />
+              </div>
+              <div>
+                <label for="oee-startup-rejects" class="field-label">Startup Rejects (units)</label>
+                <input id="oee-startup-rejects" type="number" min="0" step="1" placeholder="auto" class="oee-opt-input input-base" />
+              </div>
+              <div>
+                <label for="oee-production-rejects" class="field-label">Production Rejects (units)</label>
+                <input id="oee-production-rejects" type="number" min="0" step="1" placeholder="auto" class="oee-opt-input input-base" />
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4 subbox-emerald">
+            <div class="text-11 font-bold uppercase tracking-wider text-emerald-900">Downtime Recovery What-If</div>
             <p id="oee-recovery-note" class="mt-1 text-xs text-emerald-950"></p>
+            <details class="math-details" open>
+              <summary>Show the math</summary>
+              <div id="oee-math-recovery" class="math-block"></div>
+            </details>
           </div>
         </div>
 
         <!-- Charts & Pillars -->
-        <div class="lg:col-span-8 space-y-5">
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div class="text-[11px] font-semibold text-slate-500">Availability (A)</div>
-              <div id="oee-val-a" class="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">—</div>
+        <div class="lg-col-span-8 space-y-5">
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-3">
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Availability (A)</div>
+              <div id="oee-val-a" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <details class="math-details" open>
+                <summary>Show the math</summary>
+                <div id="oee-math-a" class="math-block"></div>
+              </details>
             </div>
-            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div class="text-[11px] font-semibold text-slate-500">Performance (P)</div>
-              <div id="oee-val-p" class="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">—</div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Performance (P)</div>
+              <div id="oee-val-p" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <details class="math-details" open>
+                <summary>Show the math</summary>
+                <div id="oee-math-p" class="math-block"></div>
+              </details>
             </div>
-            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div class="text-[11px] font-semibold text-slate-500">Quality (Q)</div>
-              <div id="oee-val-q" class="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">—</div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Quality (Q)</div>
+              <div id="oee-val-q" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <details class="math-details" open>
+                <summary>Show the math</summary>
+                <div id="oee-math-q" class="math-block"></div>
+              </details>
             </div>
-            <div class="rounded-xl border border-slate-900 bg-slate-900 p-3.5 text-white">
-              <div class="text-[11px] font-semibold text-slate-300">Overall OEE</div>
-              <div id="oee-val-total" class="mt-1 font-mono text-xl font-bold tabular-nums">—</div>
+            <div class="card-dark">
+              <div class="text-11 font-semibold text-slate-300">Overall OEE</div>
+              <div id="oee-val-total" class="kpi-value-sm tabular-nums text-white">—</div>
+              <details class="math-details math-details--dark" open>
+                <summary>Show the math</summary>
+                <div id="oee-math-total" class="math-block"></div>
+              </details>
             </div>
           </div>
 
-          <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
-            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Six Big Losses Time Tree (min)</h3>
-              <div class="relative mt-3 h-64">
+          <div class="grid grid-cols-1 md-grid-cols-2 gap-5">
+            <div class="card-chart">
+              <h3 class="sub-heading">Six Big Losses Time Tree (min)</h3>
+              <div class="chart-box">
                 <canvas id="chart-oee-tree"></canvas>
               </div>
+              <div id="oee-six-losses-grid" class="six-losses-grid"></div>
+              <details class="math-details" open>
+                <summary>Show the math — Six Big Losses Breakdown</summary>
+                <div id="oee-math-six-losses" class="math-block"></div>
+              </details>
             </div>
-            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Downtime Pareto by Reason (min)</h3>
-              <div class="relative mt-3 h-64">
+            <div class="card-chart">
+              <h3 class="sub-heading">Downtime Pareto by Reason (min)</h3>
+              <div class="chart-box">
                 <canvas id="chart-oee-pareto"></canvas>
               </div>
+              <details class="math-details" open>
+                <summary>Show the math — CSV Reason Pareto</summary>
+                <div id="oee-math-pareto" class="math-block"></div>
+              </details>
             </div>
           </div>
-
-          <!-- Show the Math -->
-          <details class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" open>
-            <summary class="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-900 select-none">Show the Math — OEE &amp; Recovery Derivation</summary>
-            <div id="oee-math-panel" class="math-block mt-3 rounded-lg bg-slate-900 p-4 text-slate-100 overflow-x-auto whitespace-pre-wrap"></div>
-          </details>
         </div>
       </div>
     </section>
 
     <!-- TAB 3: BOTTLENECK FINDER -->
     <section id="tab-bottleneck" class="tab-panel hidden space-y-5">
-      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div class="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-5 card">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Station Cycle Times vs. Takt</h2>
-            <span class="font-mono text-[11px] text-slate-500">5-Station Line</span>
+            <h2 class="section-heading">Station Cycle Times vs. Takt</h2>
+            <span class="font-mono text-11 text-slate-500">5-Station Line</span>
           </div>
 
-          <div class="mt-3 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 border border-slate-200">
+          <div class="mt-3 grid grid-cols-2 gap-3 subbox-slate">
             <div>
-              <label for="bn-demand" class="block text-[11px] font-semibold text-slate-600">Shift Demand (units)</label>
-              <input id="bn-demand" type="number" min="1" step="5" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-sm" />
+              <label for="bn-demand" class="field-label">Shift Demand (units)</label>
+              <input id="bn-demand" type="number" min="1" step="5" class="input-base" />
             </div>
             <div>
-              <div class="text-[11px] font-semibold text-slate-600">Required Takt Time</div>
-              <div id="bn-takt-display" class="mt-1.5 font-mono text-base font-bold text-slate-900 tabular-nums">—</div>
+              <div class="field-label">Required Takt Time</div>
+              <div id="bn-takt-display" class="mt-1-5 font-mono text-sm font-bold text-slate-900 tabular-nums">—</div>
             </div>
           </div>
 
-          <div class="mt-4 overflow-x-auto">
-            <table class="w-full text-left text-xs">
+          <div class="mt-4 table-wrap">
+            <table class="data-table">
               <thead>
-                <tr class="border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                  <th class="py-2 pr-2">Station</th>
-                  <th class="py-2 px-2">CT (min)</th>
-                  <th class="py-2 px-2">Util %</th>
-                  <th class="py-2 pl-2">Status</th>
+                <tr>
+                  <th>Station</th>
+                  <th>CT (min)</th>
+                  <th>Util %</th>
+                  <th>Status</th>
                 </tr>
               </thead>
-              <tbody id="bn-station-tbody" class="divide-y divide-slate-100"></tbody>
+              <tbody id="bn-station-tbody"></tbody>
             </table>
           </div>
         </div>
 
-        <div class="lg:col-span-7 space-y-5">
-          <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Station Cycle Time vs. Takt Time</h3>
-            <div class="relative mt-3 h-72">
+        <div class="lg-col-span-7 space-y-5">
+          <div class="card-chart">
+            <h3 class="sub-heading">Station Cycle Time vs. Takt Time</h3>
+            <div class="chart-box-tall">
               <canvas id="chart-bn"></canvas>
             </div>
           </div>
 
-          <details class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" open>
-            <summary class="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-900 select-none">Show the Math — Takt, Capacity &amp; Bottleneck Utilization</summary>
-            <div id="bn-math-panel" class="math-block mt-3 rounded-lg bg-slate-900 p-4 text-slate-100 overflow-x-auto whitespace-pre-wrap"></div>
+          <details class="math-details-card" open>
+            <summary>Show the Math — Takt, Capacity &amp; Bottleneck Utilization</summary>
+            <div id="bn-math-panel" class="math-block-lg"></div>
           </details>
         </div>
       </div>
@@ -330,71 +345,71 @@
 
     <!-- TAB 4: LINE BALANCING (RPW - SKILL 06) -->
     <section id="tab-balancing" class="tab-panel hidden space-y-5">
-      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div class="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-5 card">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Precedence &amp; Task Table</h2>
-            <span class="font-mono text-[11px] text-slate-500">Skill 06 · RPW</span>
+            <h2 class="section-heading">Precedence &amp; Task Table</h2>
+            <span class="font-mono text-11 text-slate-500">Skill 06 · RPW</span>
           </div>
           <div class="mt-3 flex items-end gap-3">
             <div class="flex-1">
-              <label for="rpw-takt" class="block text-[11px] font-semibold text-slate-600">Target Takt Time (sec)</label>
-              <input id="rpw-takt" type="number" min="1" step="1" class="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-1.5 font-mono text-sm" />
+              <label for="rpw-takt" class="field-label">Target Takt Time (sec)</label>
+              <input id="rpw-takt" type="number" min="1" step="1" class="input-base" />
             </div>
-            <button id="btn-rpw-add" type="button" class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">+ Add Task</button>
+            <button id="btn-rpw-add" type="button" class="btn btn-secondary">+ Add Task</button>
           </div>
 
-          <div class="mt-3 max-h-96 overflow-y-auto border border-slate-200 rounded-lg">
-            <table class="w-full text-left text-xs">
-              <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500">
+          <div class="mt-3 table-scroll">
+            <table class="data-table">
+              <thead>
                 <tr>
-                  <th class="py-2 px-2">ID</th>
-                  <th class="py-2 px-2">Time (s)</th>
-                  <th class="py-2 px-2">Predecessors</th>
-                  <th class="py-2 px-2">RPW</th>
-                  <th class="py-2 px-1"></th>
+                  <th>ID</th>
+                  <th>Time (s)</th>
+                  <th>Predecessors</th>
+                  <th>RPW</th>
+                  <th></th>
                 </tr>
               </thead>
-              <tbody id="rpw-tasks-tbody" class="divide-y divide-slate-100"></tbody>
+              <tbody id="rpw-tasks-tbody"></tbody>
             </table>
           </div>
         </div>
 
-        <div class="lg:col-span-7 space-y-5">
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div class="text-[11px] font-semibold text-slate-500">Stations (Actual / Min)</div>
-              <div id="rpw-val-n" class="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">—</div>
+        <div class="lg-col-span-7 space-y-5">
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-3">
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Stations (Actual / Min)</div>
+              <div id="rpw-val-n" class="kpi-value-sm tabular-nums text-slate-900">—</div>
             </div>
-            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div class="text-[11px] font-semibold text-slate-500">Line Efficiency (η)</div>
-              <div id="rpw-val-eff" class="mt-1 font-mono text-xl font-bold text-emerald-700 tabular-nums">—</div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Line Efficiency (η)</div>
+              <div id="rpw-val-eff" class="kpi-value-sm tabular-nums text-emerald-700">—</div>
             </div>
-            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div class="text-[11px] font-semibold text-slate-500">Balance Delay</div>
-              <div id="rpw-val-delay" class="mt-1 font-mono text-xl font-bold text-amber-700 tabular-nums">—</div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Balance Delay</div>
+              <div id="rpw-val-delay" class="kpi-value-sm tabular-nums text-amber-700">—</div>
             </div>
-            <div class="rounded-xl border border-slate-200 bg-white p-3.5">
-              <div class="text-[11px] font-semibold text-slate-500">Smoothness Index</div>
-              <div id="rpw-val-si" class="mt-1 font-mono text-xl font-bold text-slate-900 tabular-nums">—</div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Smoothness Index</div>
+              <div id="rpw-val-si" class="kpi-value-sm tabular-nums text-slate-900">—</div>
             </div>
           </div>
 
-          <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Workstation Load Balance (sec vs. Takt)</h3>
-            <div class="relative mt-3 h-60">
+          <div class="card-chart">
+            <h3 class="sub-heading">Workstation Load Balance (sec vs. Takt)</h3>
+            <div class="chart-box">
               <canvas id="chart-rpw"></canvas>
             </div>
           </div>
 
-          <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Workstation Assignment Table</h3>
+          <div class="card-chart">
+            <h3 class="sub-heading">Workstation Assignment Table</h3>
             <div id="rpw-stations-list" class="mt-3 space-y-2"></div>
           </div>
 
-          <details class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" open>
-            <summary class="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-900 select-none">Show the Math — Helgeson-Birnie RPW &amp; Efficiency</summary>
-            <div id="rpw-math-panel" class="math-block mt-3 rounded-lg bg-slate-900 p-4 text-slate-100 overflow-x-auto whitespace-pre-wrap"></div>
+          <details class="math-details-card" open>
+            <summary>Show the Math — Helgeson-Birnie RPW &amp; Efficiency</summary>
+            <div id="rpw-math-panel" class="math-block-lg"></div>
           </details>
         </div>
       </div>
@@ -402,68 +417,68 @@
 
     <!-- TAB 5: TOC PRODUCT MIX (SKILL 21) -->
     <section id="tab-toc" class="tab-panel hidden space-y-5">
-      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div class="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-5 card">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Constraint &amp; Product Mix</h2>
-            <span class="font-mono text-[11px] text-slate-500">Skill 21 · TOC</span>
+            <h2 class="section-heading">Constraint &amp; Product Mix</h2>
+            <span class="font-mono text-11 text-slate-500">Skill 21 · TOC</span>
           </div>
 
-          <div class="mt-3 grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 border border-slate-200">
+          <div class="mt-3 grid grid-cols-2 gap-3 subbox-slate">
             <div>
-              <label for="toc-cap" class="block text-[11px] font-semibold text-slate-600">Bottleneck Cap (min/wk)</label>
-              <input id="toc-cap" type="number" min="1" step="60" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-sm" />
+              <label for="toc-cap" class="field-label">Bottleneck Cap (min/wk)</label>
+              <input id="toc-cap" type="number" min="1" step="60" class="input-base" />
             </div>
             <div>
-              <label for="toc-oe" class="block text-[11px] font-semibold text-slate-600">Operating Expense ($/wk)</label>
-              <input id="toc-oe" type="number" min="0" step="100" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-sm" />
+              <label for="toc-oe" class="field-label">Operating Expense ($/wk)</label>
+              <input id="toc-oe" type="number" min="0" step="100" class="input-base" />
             </div>
           </div>
 
-          <div class="mt-4 overflow-x-auto">
-            <table class="w-full text-left text-xs">
+          <div class="mt-4 table-wrap">
+            <table class="data-table">
               <thead>
-                <tr class="border-b border-slate-200 text-[10px] uppercase text-slate-500">
-                  <th class="py-2 pr-1">Prod</th>
-                  <th class="py-2 px-1">Price</th>
-                  <th class="py-2 px-1">TVC</th>
-                  <th class="py-2 px-1">Demand</th>
-                  <th class="py-2 pl-1">BN Min</th>
+                <tr>
+                  <th>Prod</th>
+                  <th>Price</th>
+                  <th>TVC</th>
+                  <th>Demand</th>
+                  <th>BN Min</th>
                 </tr>
               </thead>
-              <tbody id="toc-products-tbody" class="divide-y divide-slate-100"></tbody>
+              <tbody id="toc-products-tbody"></tbody>
             </table>
           </div>
 
-          <div id="toc-trap-alert" class="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-950"></div>
+          <div id="toc-trap-alert" class="mt-4 subbox-rose text-xs text-rose-950"></div>
         </div>
 
-        <div class="lg:col-span-7 space-y-5">
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div class="rounded-xl border border-emerald-300 bg-emerald-50/70 p-4">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-900">TOC Optimal Mix (Rank by T / BN Min)</div>
-              <div id="toc-opt-t" class="mt-1 font-mono text-2xl font-bold text-emerald-950 tabular-nums">—</div>
-              <div id="toc-opt-profit" class="mt-0.5 font-mono text-xs font-semibold text-emerald-800"></div>
+        <div class="lg-col-span-7 space-y-5">
+          <div class="grid grid-cols-1 sm-grid-cols-2 gap-3">
+            <div class="card-emerald">
+              <div class="text-11 font-bold uppercase tracking-wider text-emerald-900">TOC Optimal Mix (Rank by T / BN Min)</div>
+              <div id="toc-opt-t" class="kpi-value tabular-nums text-emerald-950">—</div>
+              <div id="toc-opt-profit" class="mt-0-5 font-mono text-xs font-semibold text-emerald-800"></div>
               <div id="toc-opt-plan" class="mt-2 text-xs text-slate-700"></div>
             </div>
-            <div class="rounded-xl border border-rose-300 bg-rose-50/70 p-4">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-rose-900">Margin-Trap Mix (Rank by Unit Margin)</div>
-              <div id="toc-trap-t" class="mt-1 font-mono text-2xl font-bold text-rose-950 tabular-nums">—</div>
-              <div id="toc-trap-profit" class="mt-0.5 font-mono text-xs font-semibold text-rose-800"></div>
+            <div class="card-rose">
+              <div class="text-11 font-bold uppercase tracking-wider text-rose-900">Margin-Trap Mix (Rank by Unit Margin)</div>
+              <div id="toc-trap-t" class="kpi-value tabular-nums text-rose-950">—</div>
+              <div id="toc-trap-profit" class="mt-0-5 font-mono text-xs font-semibold text-rose-800"></div>
               <div id="toc-trap-plan" class="mt-2 text-xs text-slate-700"></div>
             </div>
           </div>
 
-          <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Unit Margin ($) vs. Throughput per Bottleneck Minute ($/min)</h3>
-            <div class="relative mt-3 h-60">
+          <div class="card-chart">
+            <h3 class="sub-heading">Unit Margin ($) vs. Throughput per Bottleneck Minute ($/min)</h3>
+            <div class="chart-box">
               <canvas id="chart-toc"></canvas>
             </div>
           </div>
 
-          <details class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm" open>
-            <summary class="cursor-pointer text-xs font-bold uppercase tracking-wider text-slate-900 select-none">Show the Math — Throughput Accounting &amp; Margin Trap Proof</summary>
-            <div id="toc-math-panel" class="math-block mt-3 rounded-lg bg-slate-900 p-4 text-slate-100 overflow-x-auto whitespace-pre-wrap"></div>
+          <details class="math-details-card" open>
+            <summary>Show the Math — Throughput Accounting &amp; Margin Trap Proof</summary>
+            <div id="toc-math-panel" class="math-block-lg"></div>
           </details>
         </div>
       </div>
@@ -471,16 +486,19 @@
 
     <!-- TAB 6: VALIDATION SUITE -->
     <section id="tab-validation" class="tab-panel hidden space-y-5">
-      <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="card">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Automated Benchmark Validation Suite</h2>
-            <p class="mt-0.5 text-xs text-slate-500">Executes the exact formulas against known roadmap &amp; textbook benchmarks. All green badges prove calculation integrity.</p>
+            <h2 class="section-heading">Automated Benchmark Validation Suite</h2>
+            <p class="mt-0-5 text-xs text-slate-500">Executes the exact formulas against known roadmap &amp; textbook benchmarks. All green badges prove calculation integrity.</p>
           </div>
-          <button id="btn-rerun-tests" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
-            <i data-lucide="play" class="h-3.5 w-3.5"></i>
-            <span>Re-Run All Tests</span>
-          </button>
+          <div class="flex items-center gap-2">
+            <a href="./tests.html" class="btn btn-secondary">Open Standalone tests.html</a>
+            <button id="btn-rerun-tests" type="button" class="btn btn-primary">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span>Re-Run All Tests</span>
+            </button>
+          </div>
         </div>
 
         <div id="validation-results" class="mt-4 space-y-3"></div>
@@ -489,45 +507,46 @@
 
     <!-- TAB 7: DATA & CSV -->
     <section id="tab-data" class="tab-panel hidden space-y-5">
-      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div class="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Import Station CSV</h2>
-          <p class="mt-1 text-xs text-slate-500">Upload a CSV with columns: <code class="font-mono bg-slate-100 px-1 rounded">station,cycle_time_min,breakdown_min,changeover_min,defects</code>. Importing automatically updates OEE downtime/defects and Bottleneck Finder.</p>
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-6 card">
+          <h2 class="section-heading">Import Station CSV</h2>
+          <p class="mt-1 text-xs text-slate-500">Upload a CSV with columns: <code class="code-chip">station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason</code> (5-column legacy CSVs also supported). Importing automatically updates OEE downtime/defects, Downtime Pareto, and Bottleneck Finder.</p>
 
           <div class="mt-4 flex flex-wrap items-center gap-2">
-            <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800">
-              <i data-lucide="upload" class="h-3.5 w-3.5"></i>
+            <label class="btn btn-primary btn-lg">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               <span>Choose CSV File</span>
               <input id="csv-file-input" type="file" accept=".csv,text/csv" class="hidden" />
             </label>
-            <button id="btn-download-csv" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-              <i data-lucide="download" class="h-3.5 w-3.5"></i>
+            <button id="btn-download-csv" type="button" class="btn btn-secondary btn-lg">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>Download Sample CSV</span>
             </button>
           </div>
 
           <div class="mt-4">
-            <label for="csv-paste-area" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-600">Or Paste CSV Directly</label>
-            <textarea id="csv-paste-area" rows="7" class="mt-1.5 w-full rounded-lg border border-slate-300 p-3 font-mono text-xs focus:border-slate-900 focus:outline-none"></textarea>
-            <button id="btn-apply-csv" type="button" class="mt-2 rounded-lg bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-800">Apply Pasted CSV</button>
+            <label for="csv-paste-area" class="field-label uppercase tracking-wider">Or Paste CSV Directly</label>
+            <textarea id="csv-paste-area" rows="7" class="textarea-csv"></textarea>
+            <button id="btn-apply-csv" type="button" class="btn btn-blue mt-2">Apply Pasted CSV</button>
           </div>
         </div>
 
-        <div class="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-900">Active 5-Station Sample Dataset</h2>
+        <div class="lg-col-span-6 card">
+          <h2 class="section-heading">Active 5-Station Sample Dataset</h2>
           <p class="mt-1 text-xs text-slate-500">Automotive-parts line designed so station breakdowns (45m), changeovers (25m), and defects (14) reconcile 1-to-1 with the Skill 24 OEE benchmark.</p>
-          <div class="mt-4 overflow-x-auto">
-            <table class="w-full text-left text-xs">
+          <div class="mt-4 table-wrap">
+            <table class="data-table">
               <thead>
-                <tr class="border-b border-slate-200 text-[10px] uppercase text-slate-500">
-                  <th class="py-2">Station</th>
-                  <th class="py-2">CT (m)</th>
-                  <th class="py-2">Brkdn (m)</th>
-                  <th class="py-2">Chgovr (m)</th>
-                  <th class="py-2">Defects</th>
+                <tr>
+                  <th>Station</th>
+                  <th>CT (m)</th>
+                  <th>Brkdn (m)</th>
+                  <th>Chgovr (m)</th>
+                  <th>Defects</th>
+                  <th>Downtime Reason</th>
                 </tr>
               </thead>
-              <tbody id="data-preview-tbody" class="divide-y divide-slate-100 font-mono"></tbody>
+              <tbody id="data-preview-tbody" class="font-mono"></tbody>
             </table>
           </div>
         </div>
@@ -536,30 +555,30 @@
   </main>
 
   <!-- Print-Only 1-Page Executive Diagnostic Summary -->
-  <section id="print-report" class="print-only p-4">
-    <div class="flex items-start justify-between border-b-2 border-slate-900 pb-3">
+  <section id="print-report" class="print-only">
+    <div class="print-header">
       <div>
-        <h1 class="text-xl font-bold">Line Diagnostic — 1-Page Engineering Summary</h1>
+        <h1 style="font-size: 1.25rem; font-weight: 700;">Line Diagnostic — 1-Page Engineering Summary</h1>
         <p class="text-xs text-slate-600">Industrial &amp; Production Engineering · Quantitative Shop-Floor Audit</p>
       </div>
-      <div class="text-right text-xs font-mono">
+      <div class="text-xs font-mono" style="text-align: right;">
         <div id="print-date"></div>
         <div>Status: Textbook-Verified v1</div>
       </div>
     </div>
     <div id="print-kpi-grid" class="mt-3 grid grid-cols-4 gap-2"></div>
     <div class="mt-4">
-      <h2 class="text-xs font-bold uppercase tracking-wider border-b border-slate-300 pb-1">Ranked Diagnostic Findings</h2>
+      <h2 class="print-section-title">Ranked Diagnostic Findings</h2>
       <div id="print-findings" class="mt-2 space-y-2"></div>
     </div>
     <div class="mt-4 grid grid-cols-2 gap-4">
       <div>
-        <h2 class="text-xs font-bold uppercase tracking-wider border-b border-slate-300 pb-1">OEE &amp; Bottleneck Snapshot</h2>
-        <div id="print-oee-summary" class="mt-2 font-mono text-[10px] whitespace-pre-wrap"></div>
+        <h2 class="print-section-title">OEE &amp; Bottleneck Snapshot</h2>
+        <div id="print-oee-summary" class="print-summary-pre"></div>
       </div>
       <div>
-        <h2 class="text-xs font-bold uppercase tracking-wider border-b border-slate-300 pb-1">Scope &amp; Tool Limits</h2>
-        <ul class="mt-2 text-[10px] list-disc pl-4 space-y-1">
+        <h2 class="print-section-title">Scope &amp; Tool Limits</h2>
+        <ul class="print-limits-list">
           <li>Deterministic model (does not simulate stochastic queues or starving/blocking).</li>
           <li>Flags defect counts; root cause requires SPC / Gage R&amp;R / 8D RCA.</li>
           <li>Assumes single primary constraint per shift; SMED &amp; Kanban deferred to v2.</li>
@@ -568,1117 +587,8 @@
     </div>
   </section>
 
-  <script>
-    // =========================================================================
-    // DEFAULT STATE & TEXTBOOK BENCHMARK DATASETS
-    // =========================================================================
-    function getDefaultState() {
-      return {
-        oee: {
-          shiftMin: 480,
-          plannedStopMin: 30,
-          breakdownMin: 45,
-          changeoverMin: 25,
-          idealCycleMin: 1.2,
-          totalUnits: 260,
-          defects: 14
-        },
-        shiftDemand: 320,
-        stations: [
-          { name: 'S1 Stamping Press', cycleMin: 1.15, breakdownMin: 18, changeoverMin: 15, defects: 3 },
-          { name: 'S2 CNC Drilling', cycleMin: 1.55, breakdownMin: 22, changeoverMin: 10, defects: 5 },
-          { name: 'S3 Robotic Weld', cycleMin: 1.20, breakdownMin: 5, changeoverMin: 0, defects: 2 },
-          { name: 'S4 Deburr & Wash', cycleMin: 0.95, breakdownMin: 0, changeoverMin: 0, defects: 1 },
-          { name: 'S5 Final QC & Pack', cycleMin: 1.10, breakdownMin: 0, changeoverMin: 0, defects: 3 }
-        ],
-        rpwTaktSec: 42,
-        rpwTasks: [
-          { id: 'T1', time: 14, preds: [] },
-          { id: 'T2', time: 18, preds: ['T1'] },
-          { id: 'T3', time: 12, preds: ['T1'] },
-          { id: 'T4', time: 16, preds: ['T2'] },
-          { id: 'T5', time: 10, preds: ['T2', 'T3'] },
-          { id: 'T6', time: 15, preds: ['T3'] },
-          { id: 'T7', time: 20, preds: ['T4'] },
-          { id: 'T8', time: 14, preds: ['T5'] },
-          { id: 'T9', time: 11, preds: ['T6'] },
-          { id: 'T10', time: 18, preds: ['T7', 'T8'] },
-          { id: 'T11', time: 16, preds: ['T8', 'T9'] },
-          { id: 'T12', time: 15, preds: ['T10'] },
-          { id: 'T13', time: 19, preds: ['T11'] },
-          { id: 'T14', time: 12, preds: ['T12', 'T13'] }
-        ],
-        toc: {
-          bottleneckCapMin: 2400,
-          operatingExpense: 9000,
-          products: [
-            { name: 'Product A', price: 120, tvc: 45, demand: 100, bnMin: 25 },
-            { name: 'Product B', price: 90, tvc: 40, demand: 120, bnMin: 10 },
-            { name: 'Product C', price: 105, tvc: 45, demand: 100, bnMin: 15 }
-          ]
-        }
-      };
-    }
-
-    let state = getDefaultState();
-    try {
-      const saved = localStorage.getItem('line_diagnostic_v1_state');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.oee && parsed.stations && parsed.rpwTasks && parsed.toc) {
-          state = parsed;
-        }
-      }
-    } catch (e) { /* sandbox storage fallback */ }
-
-    function saveState() {
-      try {
-        localStorage.setItem('line_diagnostic_v1_state', JSON.stringify(state));
-      } catch (e) { /* ignore */ }
-    }
-
-    function showToast(msg) {
-      const el = document.getElementById('toast');
-      el.textContent = msg;
-      el.classList.remove('hidden');
-      clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
-    }
-
-    // =========================================================================
-    // PURE CALCULATION ENGINES (TESTED BY VALIDATION SUITE)
-    // =========================================================================
-    function computeOEE(o) {
-      const plannedTime = Math.max(0, o.shiftMin - o.plannedStopMin);
-      const unplannedDown = Math.max(0, o.breakdownMin + o.changeoverMin);
-      const runTime = Math.max(0, plannedTime - unplannedDown);
-      const goodUnits = Math.max(0, o.totalUnits - o.defects);
-
-      const A = plannedTime > 0 ? runTime / plannedTime : 0;
-      const netRunTime = o.idealCycleMin * o.totalUnits;
-      const P = runTime > 0 ? netRunTime / runTime : 0;
-      const Q = o.totalUnits > 0 ? goodUnits / o.totalUnits : 0;
-      const OEE = A * P * Q;
-
-      const speedLossMin = Math.max(0, runTime - netRunTime);
-      const fullyProdTime = o.idealCycleMin * goodUnits;
-      const qualityLossMin = Math.max(0, netRunTime - fullyProdTime);
-
-      // Extra sellable units if breakdowns are halved (at current good-unit run rate)
-      const savedMin = o.breakdownMin * 0.5;
-      const goodRatePerMin = runTime > 0 ? goodUnits / runTime : 0;
-      const extraGoodUnits = savedMin * goodRatePerMin;
-
-      return {
-        plannedTime, unplannedDown, runTime, netRunTime, fullyProdTime,
-        goodUnits, speedLossMin, qualityLossMin,
-        A, P, Q, OEE,
-        savedMin, extraGoodUnits
-      };
-    }
-
-    function computeBottleneck(stations, plannedTime, demand) {
-      const taktMin = demand > 0 ? plannedTime / demand : 0;
-      const rows = stations.map(s => {
-        const capPerShift = s.cycleMin > 0 ? plannedTime / s.cycleMin : 0;
-        const utilPct = taktMin > 0 ? (s.cycleMin / taktMin) * 100 : 0;
-        return { ...s, capPerShift, utilPct };
-      });
-      let bottleneck = rows[0] || { name: 'None', cycleMin: 0, capPerShift: 0, utilPct: 0 };
-      for (const r of rows) {
-        if (r.cycleMin > bottleneck.cycleMin) bottleneck = r;
-      }
-      const lineCap = bottleneck.cycleMin > 0 ? plannedTime / bottleneck.cycleMin : 0;
-      const shortfall = Math.max(0, demand - lineCap);
-      return { taktMin, rows, bottleneck, lineCap, shortfall };
-    }
-
-    function computeRPW(tasks, taktSec) {
-      const taskMap = new Map();
-      tasks.forEach(t => taskMap.set(t.id, { ...t, preds: (t.preds || []).filter(p => p && p !== t.id) }));
-
-      // Build successors map
-      const succMap = new Map();
-      tasks.forEach(t => succMap.set(t.id, []));
-      tasks.forEach(t => {
-        (t.preds || []).forEach(p => {
-          if (succMap.has(p)) succMap.get(p).push(t.id);
-        });
-      });
-
-      // Compute transitive descendants for each task to get exact RPW
-      function getDescendants(id, visited = new Set()) {
-        const succs = succMap.get(id) || [];
-        for (const s of succs) {
-          if (!visited.has(s)) {
-            visited.add(s);
-            getDescendants(s, visited);
-          }
-        }
-        return visited;
-      }
-
-      const rpwList = tasks.map(t => {
-        const desc = getDescendants(t.id);
-        let weight = t.time;
-        desc.forEach(dId => {
-          const dt = taskMap.get(dId);
-          if (dt) weight += dt.time;
-        });
-        return { ...t, rpw: weight };
-      });
-
-      // Sort descending by RPW, tie-break by task time desc, then ID asc
-      const sorted = [...rpwList].sort((a, b) => b.rpw - a.rpw || b.time - a.time || a.id.localeCompare(b.id));
-
-      const assigned = new Set();
-      const stations = [];
-      let safetyGuard = 0;
-
-      while (assigned.size < sorted.length && safetyGuard < 100) {
-        safetyGuard++;
-        const stTasks = [];
-        let stTime = 0;
-        let progress = true;
-        while (progress) {
-          progress = false;
-          for (const t of sorted) {
-            if (assigned.has(t.id)) continue;
-            const predsMet = (t.preds || []).every(p => !taskMap.has(p) || assigned.has(p));
-            if (!predsMet) continue;
-            // Allow single task exceeding takt to occupy its own station
-            if (stTime + t.time <= taktSec || (stTasks.length === 0 && t.time > taktSec)) {
-              stTasks.push(t);
-              stTime += t.time;
-              assigned.add(t.id);
-              progress = true;
-              break; // restart from highest RPW
-            }
-          }
-        }
-        if (stTasks.length === 0) break;
-        stations.push({ index: stations.length + 1, tasks: stTasks, load: stTime, idle: Math.max(0, taktSec - stTime), overTakt: stTime > taktSec });
-      }
-
-      const totalWork = tasks.reduce((acc, t) => acc + t.time, 0);
-      const nMin = taktSec > 0 ? Math.ceil(totalWork / taktSec) : 0;
-      const nActual = stations.length;
-      const cycleTime = Math.max(taktSec, ...stations.map(s => s.load), 1);
-      const efficiency = nActual > 0 ? totalWork / (nActual * cycleTime) : 0;
-      const balanceDelay = 1 - efficiency;
-      const maxLoad = Math.max(...stations.map(s => s.load), 0);
-      const smoothnessIndex = Math.sqrt(stations.reduce((acc, s) => acc + Math.pow(maxLoad - s.load, 2), 0));
-
-      return { rpwList, stations, totalWork, nMin, nActual, cycleTime, efficiency, balanceDelay, smoothnessIndex };
-    }
-
-    function computeTOC(toc) {
-      const cap = Math.max(0, toc.bottleneckCapMin);
-      const oe = Math.max(0, toc.operatingExpense);
-      const enriched = toc.products.map(p => {
-        const throughput = p.price - p.tvc;
-        const tPerMin = p.bnMin > 0 ? throughput / p.bnMin : 0;
-        return { ...p, throughput, tPerMin };
-      });
-
-      function allocate(list) {
-        let rem = cap;
-        let totalT = 0;
-        const plan = [];
-        for (const p of list) {
-          const maxByCap = p.bnMin > 0 ? Math.floor(rem / p.bnMin) : 0;
-          const qty = Math.max(0, Math.min(p.demand, maxByCap));
-          const usedMin = qty * p.bnMin;
-          rem -= usedMin;
-          totalT += qty * p.throughput;
-          plan.push({ name: p.name, qty, usedMin, tContribution: qty * p.throughput, tPerMin: p.tPerMin, unitT: p.throughput });
-        }
-        return { plan, totalT, netProfit: totalT - oe, unusedMin: rem };
-      }
-
-      const byTPerMin = [...enriched].sort((a, b) => b.tPerMin - a.tPerMin);
-      const byUnitMargin = [...enriched].sort((a, b) => b.throughput - a.throughput);
-
-      const optimal = allocate(byTPerMin);
-      const marginTrap = allocate(byUnitMargin);
-      const trapDiff = optimal.totalT - marginTrap.totalT;
-
-      return { enriched, optimal, marginTrap, trapDiff };
-    }
-
-    // =========================================================================
-    // SYMPTOM TRIAGE DATA
-    // =========================================================================
-    const TRIAGE_BRANCHES = [
-      {
-        id: 'output',
-        title: 'Output below shift target',
-        path: 'Output below target → OEE → Bottleneck',
-        questions: [
-          'Is the line stopping unexpectedly or running slower than ideal cycle time?',
-          'Does one station consistently have WIP piling up right in front of it?'
-        ],
-        targetTab: 'oee',
-        routeNote: 'Start in OEE Loss Tree to isolate whether Availability, Performance, or Quality is driving the gap, then verify the constraint in Bottleneck Finder.'
-      },
-      {
-        id: 'wip',
-        title: 'Long lead time or high WIP piles',
-        path: 'High WIP → Bottleneck → RPW Balancing',
-        questions: [
-          'Are upstream stations running faster than the constraint station?',
-          'Are task times uneven across workstations relative to Takt Time?'
-        ],
-        targetTab: 'bottleneck',
-        routeNote: 'Inspect station utilization vs. Takt in Bottleneck Finder, then rebalance workload in Line Balancing (RPW). (Kanban pull sizing & VSM are scheduled for v2.)'
-      },
-      {
-        id: 'stops',
-        title: 'Frequent machine stops / breakdowns',
-        path: 'Frequent stops → OEE Availability → Downtime Pareto',
-        questions: [
-          'Are unplanned breakdowns concentrated on one or two bottleneck stations?',
-          'Is Availability below 85% while Performance and Quality are relatively healthy?'
-        ],
-        targetTab: 'oee',
-        routeNote: 'Open OEE Loss Tree and check the Downtime Pareto chart to quantify recoverable good units per shift.'
-      },
-      {
-        id: 'scrap',
-        title: 'High scrap or rework rate',
-        path: 'Scrap/rework → OEE Quality → Station Defects',
-        questions: [
-          'Are defects occurring downstream of the bottleneck (wasting scarce bottleneck minutes)?',
-          'Is Quality below 95% or concentrated at a single operation?'
-        ],
-        targetTab: 'oee',
-        routeNote: 'Review Quality loss in OEE Loss Tree and station defect counts in Data & CSV. For root-cause isolation, pair with Quality Toolkit (SPC / Gage R&R).'
-      },
-      {
-        id: 'changeover',
-        title: 'Long setup / changeover times',
-        path: 'Long changeovers → OEE Availability → TOC Mix',
-        questions: [
-          'Are changeovers consuming more than 10% of Planned Production Time?',
-          'Are you switching frequently to produce high-margin, slow-bottleneck SKUs?'
-        ],
-        targetTab: 'toc',
-        routeNote: 'Check changeover loss in OEE Loss Tree and verify SKU priority in TOC Mix so you are not wasting bottleneck setups on low T/min products. (Full SMED audit is in v2.)'
-      }
-    ];
-
-    let activeTriageId = null;
-
-    function renderTriage() {
-      const container = document.getElementById('triage-symptoms');
-      container.innerHTML = TRIAGE_BRANCHES.map(b => {
-        const isSel = activeTriageId === b.id;
-        return `
-          <button type="button" data-triage="${b.id}" class="triage-choice flex w-full items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition-colors ${isSel ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'}">
-            <span class="text-xs font-semibold">${b.title}</span>
-            <span class="font-mono text-[10px] ${isSel ? 'text-slate-300' : 'text-slate-400'}">→</span>
-          </button>
-        `;
-      }).join('');
-
-      container.querySelectorAll('.triage-choice').forEach(btn => {
-        btn.addEventListener('click', () => {
-          activeTriageId = btn.dataset.triage;
-          renderTriage();
-          renderTriageQuestions();
-        });
-      });
-    }
-
-    function renderTriageQuestions() {
-      const box = document.getElementById('triage-questions-box');
-      const branch = TRIAGE_BRANCHES.find(b => b.id === activeTriageId);
-      if (!branch) {
-        box.classList.add('hidden');
-        return;
-      }
-      box.classList.remove('hidden');
-      document.getElementById('triage-selected-title').textContent = branch.title;
-      document.getElementById('triage-method-path').textContent = branch.path;
-
-      const qList = document.getElementById('triage-questions-list');
-      qList.innerHTML = branch.questions.map((q, idx) => `
-        <div class="flex items-start justify-between gap-3 rounded-md bg-white p-2.5 border border-slate-200">
-          <span class="text-xs text-slate-700">${idx + 1}. ${q}</span>
-          <div class="flex shrink-0 gap-1">
-            <button type="button" data-q="${idx}" data-ans="yes" class="triage-ans rounded border border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">Yes</button>
-            <button type="button" data-q="${idx}" data-ans="no" class="triage-ans rounded border border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">No</button>
-          </div>
-        </div>
-      `).join('');
-
-      const routeCard = document.getElementById('triage-route-card');
-      routeCard.classList.add('hidden');
-      const answered = new Set();
-
-      qList.querySelectorAll('.triage-ans').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const qIdx = btn.dataset.q;
-          qList.querySelectorAll(`.triage-ans[data-q="${qIdx}"]`).forEach(b => {
-            b.classList.remove('bg-slate-900', 'text-white', 'border-slate-900');
-            b.classList.add('text-slate-700', 'border-slate-300');
-          });
-          btn.classList.remove('text-slate-700', 'border-slate-300');
-          btn.classList.add('bg-slate-900', 'text-white', 'border-slate-900');
-          answered.add(qIdx);
-          if (answered.size >= 1) {
-            document.getElementById('triage-route-text').textContent = branch.routeNote;
-            routeCard.classList.remove('hidden');
-            document.getElementById('triage-go-btn').onclick = () => switchTab(branch.targetTab);
-          }
-        });
-      });
-    }
-
-    // =========================================================================
-    // CHART INSTANCES
-    // =========================================================================
-    let chartOeeTree = null;
-    let chartOeePareto = null;
-    let chartBn = null;
-    let chartRpw = null;
-    let chartToc = null;
-
-    function destroyChart(ch) {
-      if (ch) ch.destroy();
-    }
-
-    // =========================================================================
-    // MASTER RENDER FUNCTION
-    // =========================================================================
-    function renderAll() {
-      const oeeRes = computeOEE(state.oee);
-      const bnRes = computeBottleneck(state.stations, oeeRes.plannedTime, state.shiftDemand);
-      const rpwRes = computeRPW(state.rpwTasks, state.rpwTaktSec);
-      const tocRes = computeTOC(state.toc);
-
-      // 1. Top KPI Strip
-      document.getElementById('kpi-oee').textContent = (oeeRes.OEE * 100).toFixed(1) + '%';
-      document.getElementById('kpi-oee-sub').textContent = `A ${(oeeRes.A * 100).toFixed(1)}% · P ${(oeeRes.P * 100).toFixed(1)}% · Q ${(oeeRes.Q * 100).toFixed(1)}%`;
-
-      document.getElementById('kpi-bn').textContent = bnRes.bottleneck.name;
-      document.getElementById('kpi-bn-sub').textContent = `${bnRes.bottleneck.cycleMin.toFixed(2)}m vs ${bnRes.taktMin.toFixed(2)}m Takt (${bnRes.bottleneck.utilPct.toFixed(0)}%)`;
-
-      document.getElementById('kpi-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
-      document.getElementById('kpi-eff-sub').textContent = `${rpwRes.nActual} stations · Delay ${(rpwRes.balanceDelay * 100).toFixed(1)}%`;
-
-      document.getElementById('kpi-toc').textContent = '+$' + tocRes.trapDiff.toLocaleString() + '/wk';
-      document.getElementById('kpi-toc-sub').textContent = `Optimal T = $${tocRes.optimal.totalT.toLocaleString()}/wk`;
-
-      // 2. Ranked Diagnosis Output
-      renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes);
-
-      // 3. OEE Tab
-      renderOEE(oeeRes);
-
-      // 4. Bottleneck Tab
-      renderBottleneck(bnRes, oeeRes.plannedTime);
-
-      // 5. RPW Line Balancing Tab
-      renderRPW(rpwRes);
-
-      // 6. TOC Mix Tab
-      renderTOC(tocRes);
-
-      // 7. Data Preview & CSV
-      renderDataTab();
-
-      // 8. Validation Suite
-      runValidationSuite();
-
-      // 9. Print Summary
-      renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes);
-
-      saveState();
-    }
-
-    function renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes) {
-      const findings = [];
-
-      // Finding 1: Bottleneck overload
-      if (bnRes.bottleneck.cycleMin > bnRes.taktMin) {
-        findings.push({
-          severity: 'CRITICAL',
-          badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
-          title: `Constraint Overload at ${bnRes.bottleneck.name}`,
-          evidence: `Cycle time ${bnRes.bottleneck.cycleMin.toFixed(2)} min exceeds Takt ${bnRes.taktMin.toFixed(2)} min (${bnRes.bottleneck.utilPct.toFixed(1)}% load). Max shift output is ${Math.floor(bnRes.lineCap)} units vs. ${state.shiftDemand} demand.`,
-          whatsHappening: 'This station paces the entire line. Every minute lost here permanently reduces shift throughput.',
-          doNext: `Exploit ${bnRes.bottleneck.name} first: cut its ${bnRes.bottleneck.breakdownMin} min breakdowns and offload non-value elements to under-utilized stations.`,
-          doNot: 'Do not speed up upstream non-bottleneck stations—that will only inflate WIP piles without adding a single finished unit.',
-          gain: `Up to +${Math.ceil(bnRes.shortfall)} units/shift once cycle time matches Takt.`
-        });
-      }
-
-      // Finding 2: OEE Availability / Performance loss
-      const biggestLoss = Math.max(state.oee.breakdownMin, state.oee.changeoverMin, oeeRes.speedLossMin, oeeRes.qualityLossMin);
-      const lossLabel = biggestLoss === oeeRes.speedLossMin ? 'Performance / Speed Loss'
-        : biggestLoss === state.oee.breakdownMin ? 'Unplanned Breakdowns'
-        : biggestLoss === state.oee.changeoverMin ? 'Setup / Changeover Loss' : 'Quality / Defect Loss';
-
-      findings.push({
-        severity: oeeRes.OEE < 0.70 ? 'HIGH' : 'MODERATE',
-        badgeClass: oeeRes.OEE < 0.70 ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-blue-100 text-blue-800 border-blue-200',
-        title: `OEE at ${(oeeRes.OEE * 100).toFixed(1)}% — Dominant Drag: ${lossLabel}`,
-        evidence: `A = ${(oeeRes.A * 100).toFixed(1)}%, P = ${(oeeRes.P * 100).toFixed(1)}%, Q = ${(oeeRes.Q * 100).toFixed(1)}%. Breakdowns: ${state.oee.breakdownMin}m, Changeovers: ${state.oee.changeoverMin}m, Speed loss: ${oeeRes.speedLossMin.toFixed(1)}m.`,
-        whatsHappening: `Out of ${oeeRes.plannedTime} planned minutes, only ${oeeRes.fullyProdTime.toFixed(1)} minutes produced sellable parts at ideal speed.`,
-        doNext: `Halve unplanned breakdowns (${state.oee.breakdownMin}m → ${(state.oee.breakdownMin / 2).toFixed(1)}m) via targeted PM on the top Pareto station.`,
-        doNot: 'Do not chase world-class 85% OEE on non-constraint stations before stabilizing the constraint.',
-        gain: `+${oeeRes.extraGoodUnits.toFixed(1)} sellable units/shift from halving breakdowns alone.`
-      });
-
-      // Finding 3: TOC Margin Trap
-      if (tocRes.trapDiff > 0) {
-        findings.push({
-          severity: 'HIGH',
-          badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-          title: `TOC Margin Trap Detected (+$${tocRes.trapDiff.toLocaleString()}/wk Recoverable)`,
-          evidence: `Ranking by Throughput/Bottleneck-Min yields $${tocRes.optimal.totalT.toLocaleString()}/wk (Net $${tocRes.optimal.netProfit.toLocaleString()}/wk) vs. Unit-Margin ranking at $${tocRes.marginTrap.totalT.toLocaleString()}/wk (Net $${tocRes.marginTrap.netProfit.toLocaleString()}/wk).`,
-          whatsHappening: 'Prioritizing the highest unit-margin product consumes disproportionate bottleneck minutes per dollar earned.',
-          doNext: `Schedule production in descending T/BN-Min order: ${tocRes.optimal.plan.filter(p => p.qty > 0).map(p => `${p.name} (${p.qty}u)`).join(' → ')}.`,
-          doNot: 'Do not allocate scarce bottleneck capacity by traditional gross margin per unit.',
-          gain: `+$${tocRes.trapDiff.toLocaleString()}/week pure throughput gain with zero CapEx.`
-        });
-      }
-
-      // Finding 4: Line Balance Delay
-      findings.push({
-        severity: rpwRes.balanceDelay > 0.15 ? 'MODERATE' : 'HEALTHY',
-        badgeClass: rpwRes.balanceDelay > 0.15 ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200',
-        title: `Assembly Line Balance: ${(rpwRes.efficiency * 100).toFixed(1)}% Efficiency (${rpwRes.nActual} Stations)`,
-        evidence: `Total work content ${rpwRes.totalWork}s at ${state.rpwTaktSec}s Takt (Theoretical Min = ${rpwRes.nMin}, Actual = ${rpwRes.nActual}, Balance Delay = ${(rpwRes.balanceDelay * 100).toFixed(1)}%).`,
-        whatsHappening: rpwRes.nActual > rpwRes.nMin
-          ? `Precedence constraints require ${rpwRes.nActual - rpwRes.nMin} extra station(s) above theoretical minimum.`
-          : 'Line achieves theoretical minimum workstation count under Ranked Positional Weight.',
-        doNext: 'Review high-idle stations for task splitting or utility-worker sharing if Takt tightens.',
-        doNot: 'Do not ignore precedence constraints just to hit 100% paper efficiency.',
-        gain: `Smoothness Index = ${rpwRes.smoothnessIndex.toFixed(1)}s.`
-      });
-
-      const listEl = document.getElementById('diagnosis-list');
-      listEl.innerHTML = findings.map((f, i) => `
-        <article class="rounded-lg border border-slate-200 bg-slate-50/60 p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-xs font-bold text-slate-900">${i + 1}. ${f.title}</h3>
-            <span class="rounded border px-2 py-0.5 text-[10px] font-bold ${f.badgeClass}">${f.severity}</span>
-          </div>
-          <p class="mt-1.5 font-mono text-[11px] text-slate-600">${f.evidence}</p>
-          <div class="mt-2.5 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-            <div class="rounded bg-white p-2.5 border border-slate-200">
-              <div class="text-[10px] font-bold uppercase text-slate-500">What's Going On</div>
-              <p class="mt-0.5 text-slate-700">${f.whatsHappening}</p>
-            </div>
-            <div class="rounded bg-white p-2.5 border border-slate-200">
-              <div class="text-[10px] font-bold uppercase text-emerald-700">What To Do Next</div>
-              <p class="mt-0.5 text-slate-700">${f.doNext}</p>
-            </div>
-            <div class="rounded bg-white p-2.5 border border-slate-200">
-              <div class="text-[10px] font-bold uppercase text-rose-700">What NOT To Do</div>
-              <p class="mt-0.5 text-slate-700">${f.doNot}</p>
-            </div>
-            <div class="rounded bg-emerald-50 p-2.5 border border-emerald-200">
-              <div class="text-[10px] font-bold uppercase text-emerald-900">Estimated Gain</div>
-              <p class="mt-0.5 font-semibold text-emerald-950">${f.gain}</p>
-            </div>
-          </div>
-        </article>
-      `).join('');
-    }
-
-    function renderOEE(res) {
-      document.getElementById('oee-shift').value = state.oee.shiftMin;
-      document.getElementById('oee-planned-stop').value = state.oee.plannedStopMin;
-      document.getElementById('oee-breakdown').value = state.oee.breakdownMin;
-      document.getElementById('oee-changeover').value = state.oee.changeoverMin;
-      document.getElementById('oee-ideal-ct').value = state.oee.idealCycleMin;
-      document.getElementById('oee-total-units').value = state.oee.totalUnits;
-      document.getElementById('oee-defects').value = state.oee.defects;
-
-      document.getElementById('oee-val-a').textContent = (res.A * 100).toFixed(1) + '%';
-      document.getElementById('oee-val-p').textContent = (res.P * 100).toFixed(1) + '%';
-      document.getElementById('oee-val-q').textContent = (res.Q * 100).toFixed(1) + '%';
-      document.getElementById('oee-val-total').textContent = (res.OEE * 100).toFixed(1) + '%';
-
-      document.getElementById('oee-recovery-note').textContent =
-        `Halving breakdowns (${state.oee.breakdownMin}m → ${(state.oee.breakdownMin / 2).toFixed(1)}m) recovers ${res.savedMin.toFixed(1)} run minutes, yielding +${res.extraGoodUnits.toFixed(1)} extra sellable units/shift at current run rate.`;
-
-      document.getElementById('oee-math-panel').textContent = [
-        `Planned Production Time = Shift − Scheduled Lunch = ${state.oee.shiftMin} − ${state.oee.plannedStopMin} = ${res.plannedTime.toFixed(1)} min`,
-        `Run Time                = Planned − (Breakdowns + Changeovers) = ${res.plannedTime.toFixed(1)} − (${state.oee.breakdownMin} + ${state.oee.changeoverMin}) = ${res.runTime.toFixed(1)} min`,
-        ``,
-        `Availability (A)        = Run Time / Planned Time = ${res.runTime.toFixed(1)} / ${res.plannedTime.toFixed(1)} = ${(res.A * 100).toFixed(2)}% (display: ${(res.A * 100).toFixed(1)}%)`,
-        `Performance  (P)        = (Ideal CT × Total Count) / Run Time = (${state.oee.idealCycleMin} × ${state.oee.totalUnits}) / ${res.runTime.toFixed(1)} = ${res.netRunTime.toFixed(1)} / ${res.runTime.toFixed(1)} = ${(res.P * 100).toFixed(2)}%`,
-        `Quality      (Q)        = Good Count / Total Count = (${state.oee.totalUnits} − ${state.oee.defects}) / ${state.oee.totalUnits} = ${res.goodUnits} / ${state.oee.totalUnits} = ${(res.Q * 100).toFixed(2)}%`,
-        ``,
-        `OEE = A × P × Q         = ${res.A.toFixed(4)} × ${res.P.toFixed(4)} × ${res.Q.toFixed(4)} = ${(res.OEE * 100).toFixed(2)}% (display: ${(res.OEE * 100).toFixed(1)}%)`,
-        `Check: Fully Prod / Plan= (${state.oee.idealCycleMin} × ${res.goodUnits}) / ${res.plannedTime.toFixed(1)} = ${res.fullyProdTime.toFixed(1)} / ${res.plannedTime.toFixed(1)} = ${(res.OEE * 100).toFixed(2)}%`,
-        ``,
-        `Halving Breakdowns      = +${res.savedMin.toFixed(1)} min × (${res.goodUnits} / ${res.runTime.toFixed(1)} good units/min) = +${res.extraGoodUnits.toFixed(2)} sellable units/shift`
-      ].join('\n');
-
-      // Chart 1: OEE Time Tree
-      destroyChart(chartOeeTree);
-      chartOeeTree = new Chart(document.getElementById('chart-oee-tree'), {
-        type: 'bar',
-        data: {
-          labels: ['Planned Time', 'Run Time', 'Net Run Time', 'Fully Productive'],
-          datasets: [{
-            label: 'Minutes',
-            data: [res.plannedTime, res.runTime, res.netRunTime, res.fullyProdTime],
-            backgroundColor: ['#94a3b8', '#3b82f6', '#0ea5e9', '#10b981'],
-            borderRadius: 6
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: { y: { beginAtZero: true, title: { display: true, text: 'Minutes' } } }
-        }
-      });
-
-      // Chart 2: Loss Pareto
-      const losses = [
-        { label: 'Speed / Minor Stops', min: res.speedLossMin },
-        { label: 'Breakdowns', min: state.oee.breakdownMin },
-        { label: 'Changeovers', min: state.oee.changeoverMin },
-        { label: 'Quality / Scrap', min: res.qualityLossMin }
-      ].sort((a, b) => b.min - a.min);
-
-      destroyChart(chartOeePareto);
-      chartOeePareto = new Chart(document.getElementById('chart-oee-pareto'), {
-        type: 'bar',
-        data: {
-          labels: losses.map(l => l.label),
-          datasets: [{
-            label: 'Lost Minutes',
-            data: losses.map(l => Number(l.min.toFixed(1))),
-            backgroundColor: ['#ef4444', '#f97316', '#f59e0b', '#6366f1'],
-            borderRadius: 6
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
-          scales: { y: { beginAtZero: true, title: { display: true, text: 'Lost Minutes' } } }
-        }
-      });
-    }
-
-    function renderBottleneck(bnRes, plannedTime) {
-      document.getElementById('bn-demand').value = state.shiftDemand;
-      document.getElementById('bn-takt-display').textContent = `${bnRes.taktMin.toFixed(3)} min (${(bnRes.taktMin * 60).toFixed(1)} s)`;
-
-      const tbody = document.getElementById('bn-station-tbody');
-      tbody.innerHTML = bnRes.rows.map((r, idx) => {
-        const isBn = r.name === bnRes.bottleneck.name;
-        const overTakt = r.cycleMin > bnRes.taktMin;
-        return `
-          <tr class="${isBn ? 'bg-rose-50/70' : ''}">
-            <td class="py-2 pr-2 font-medium text-slate-900">${r.name}</td>
-            <td class="py-2 px-2">
-              <input type="number" min="0.1" step="0.05" value="${r.cycleMin}" data-st-idx="${idx}" class="bn-ct-input w-20 rounded border border-slate-300 px-1.5 py-0.5 font-mono text-xs" />
-            </td>
-            <td class="py-2 px-2 font-mono tabular-nums ${overTakt ? 'font-bold text-rose-700' : 'text-slate-700'}">${r.utilPct.toFixed(1)}%</td>
-            <td class="py-2 pl-2">
-              ${isBn ? '<span class="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">BOTTLENECK</span>'
-                : overTakt ? '<span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">OVER TAKT</span>'
-                : '<span class="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">OK</span>'}
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      tbody.querySelectorAll('.bn-ct-input').forEach(inp => {
-        inp.addEventListener('change', () => {
-          const i = Number(inp.dataset.stIdx);
-          const val = parseFloat(inp.value);
-          if (!isNaN(val) && val > 0) {
-            state.stations[i].cycleMin = val;
-            renderAll();
-          }
-        });
-      });
-
-      document.getElementById('bn-math-panel').textContent = [
-        `Takt Time               = Planned Time / Shift Demand = ${plannedTime.toFixed(1)} min / ${state.shiftDemand} units = ${bnRes.taktMin.toFixed(3)} min/unit (${(bnRes.taktMin * 60).toFixed(1)} sec)`,
-        `Bottleneck Station      = argmax(Cycle Time) = ${bnRes.bottleneck.name} at ${bnRes.bottleneck.cycleMin.toFixed(2)} min/unit`,
-        `Bottleneck Utilization  = (CT / Takt) × 100% = (${bnRes.bottleneck.cycleMin.toFixed(2)} / ${bnRes.taktMin.toFixed(3)}) × 100% = ${bnRes.bottleneck.utilPct.toFixed(1)}%`,
-        `Max Line Capacity       = Planned Time / Bottleneck CT = ${plannedTime.toFixed(1)} / ${bnRes.bottleneck.cycleMin.toFixed(2)} = ${bnRes.lineCap.toFixed(1)} units/shift`,
-        `Shift Capacity Gap      = max(0, Demand − Max Line Cap) = ${bnRes.shortfall.toFixed(1)} units/shift`
-      ].join('\n');
-
-      destroyChart(chartBn);
-      chartBn = new Chart(document.getElementById('chart-bn'), {
-        type: 'bar',
-        data: {
-          labels: bnRes.rows.map(r => r.name),
-          datasets: [
-            {
-              label: 'Station Cycle Time (min)',
-              data: bnRes.rows.map(r => r.cycleMin),
-              backgroundColor: bnRes.rows.map(r => r.name === bnRes.bottleneck.name ? '#e11d48' : r.cycleMin > bnRes.taktMin ? '#f59e0b' : '#0f172a'),
-              borderRadius: 6
-            },
-            {
-              type: 'line',
-              label: `Takt Time (${bnRes.taktMin.toFixed(2)} min)`,
-              data: bnRes.rows.map(() => Number(bnRes.taktMin.toFixed(3))),
-              borderColor: '#2563eb',
-              borderWidth: 2,
-              borderDash: [6, 4],
-              pointRadius: 0
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: { y: { beginAtZero: true, title: { display: true, text: 'Minutes / Unit' } } }
-        }
-      });
-    }
-
-    function renderRPW(rpwRes) {
-      document.getElementById('rpw-takt').value = state.rpwTaktSec;
-      document.getElementById('rpw-val-n').textContent = `${rpwRes.nActual} / ${rpwRes.nMin}`;
-      document.getElementById('rpw-val-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
-      document.getElementById('rpw-val-delay').textContent = (rpwRes.balanceDelay * 100).toFixed(1) + '%';
-      document.getElementById('rpw-val-si').textContent = rpwRes.smoothnessIndex.toFixed(1) + 's';
-
-      const rpwMap = new Map(rpwRes.rpwList.map(t => [t.id, t.rpw]));
-      const tbody = document.getElementById('rpw-tasks-tbody');
-      tbody.innerHTML = state.rpwTasks.map((t, idx) => `
-        <tr>
-          <td class="py-1.5 px-2 font-mono font-bold text-slate-900">${t.id}</td>
-          <td class="py-1.5 px-2">
-            <input type="number" min="1" step="1" value="${t.time}" data-rpw-idx="${idx}" class="rpw-time-inp w-14 rounded border border-slate-300 px-1.5 py-0.5 font-mono text-xs" />
-          </td>
-          <td class="py-1.5 px-2">
-            <input type="text" value="${(t.preds || []).join(',')}" data-rpw-idx="${idx}" placeholder="none" class="rpw-pred-inp w-24 rounded border border-slate-300 px-1.5 py-0.5 font-mono text-xs" />
-          </td>
-          <td class="py-1.5 px-2 font-mono text-slate-600 tabular-nums">${rpwMap.get(t.id) || t.time}</td>
-          <td class="py-1.5 px-1 text-right">
-            <button type="button" data-rpw-del="${idx}" class="rpw-del-btn text-slate-400 hover:text-rose-600 text-xs font-bold px-1" title="Remove task">×</button>
-          </td>
-        </tr>
-      `).join('');
-
-      tbody.querySelectorAll('.rpw-time-inp').forEach(inp => {
-        inp.addEventListener('change', () => {
-          const i = Number(inp.dataset.rpwIdx);
-          const v = parseFloat(inp.value);
-          if (!isNaN(v) && v > 0) { state.rpwTasks[i].time = v; renderAll(); }
-        });
-      });
-      tbody.querySelectorAll('.rpw-pred-inp').forEach(inp => {
-        inp.addEventListener('change', () => {
-          const i = Number(inp.dataset.rpwIdx);
-          state.rpwTasks[i].preds = inp.value.split(',').map(s => s.trim()).filter(Boolean);
-          renderAll();
-        });
-      });
-      tbody.querySelectorAll('.rpw-del-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          if (state.rpwTasks.length <= 2) { showToast('Keep at least 2 tasks.'); return; }
-          const i = Number(btn.dataset.rpwDel);
-          const remId = state.rpwTasks[i].id;
-          state.rpwTasks.splice(i, 1);
-          state.rpwTasks.forEach(t => { t.preds = (t.preds || []).filter(p => p !== remId); });
-          renderAll();
-        });
-      });
-
-      document.getElementById('rpw-stations-list').innerHTML = rpwRes.stations.map(s => `
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border ${s.overTakt ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-slate-50'} px-3 py-2 text-xs">
-          <div>
-            <span class="font-bold text-slate-900">Station ${s.index}:</span>
-            <span class="ml-1 font-mono text-slate-700">${s.tasks.map(t => `${t.id}(${t.time}s)`).join(' + ')}</span>
-          </div>
-          <div class="font-mono tabular-nums ${s.overTakt ? 'font-bold text-rose-700' : 'text-slate-700'}">
-            Load: ${s.load}s / ${state.rpwTaktSec}s (Idle: ${s.idle}s)
-          </div>
-        </div>
-      `).join('');
-
-      document.getElementById('rpw-math-panel').textContent = [
-        `Total Work Content (∑t_i) = ${rpwRes.totalWork} sec | Takt Time (C) = ${state.rpwTaktSec} sec`,
-        `Theoretical Min Stations  = ⌈∑t_i / Takt⌉ = ⌈${rpwRes.totalWork} / ${state.rpwTaktSec}⌉ = ${rpwRes.nMin}`,
-        `Actual RPW Stations (n)   = ${rpwRes.nActual} (Controlling Cycle = ${rpwRes.cycleTime} sec)`,
-        `Line Efficiency (η)       = ∑t_i / (n × C) = ${rpwRes.totalWork} / (${rpwRes.nActual} × ${rpwRes.cycleTime}) = ${(rpwRes.efficiency * 100).toFixed(2)}%`,
-        `Balance Delay (1 − η)     = 1 − ${rpwRes.efficiency.toFixed(4)} = ${(rpwRes.balanceDelay * 100).toFixed(2)}%`,
-        `Smoothness Index (SI)     = √(∑(ST_max − ST_j)²) = ${rpwRes.smoothnessIndex.toFixed(2)} sec`
-      ].join('\n');
-
-      destroyChart(chartRpw);
-      chartRpw = new Chart(document.getElementById('chart-rpw'), {
-        type: 'bar',
-        data: {
-          labels: rpwRes.stations.map(s => `St ${s.index}`),
-          datasets: [
-            {
-              label: 'Station Load (sec)',
-              data: rpwRes.stations.map(s => s.load),
-              backgroundColor: rpwRes.stations.map(s => s.overTakt ? '#e11d48' : '#0f172a'),
-              borderRadius: 6
-            },
-            {
-              type: 'line',
-              label: `Takt (${state.rpwTaktSec}s)`,
-              data: rpwRes.stations.map(() => state.rpwTaktSec),
-              borderColor: '#2563eb',
-              borderWidth: 2,
-              borderDash: [6, 4],
-              pointRadius: 0
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: { y: { beginAtZero: true, title: { display: true, text: 'Seconds' } } }
-        }
-      });
-    }
-
-    function renderTOC(tocRes) {
-      document.getElementById('toc-cap').value = state.toc.bottleneckCapMin;
-      document.getElementById('toc-oe').value = state.toc.operatingExpense;
-
-      const tbody = document.getElementById('toc-products-tbody');
-      tbody.innerHTML = state.toc.products.map((p, idx) => `
-        <tr>
-          <td class="py-1.5 pr-1 font-semibold text-slate-900">${p.name}</td>
-          <td class="py-1.5 px-1"><input type="number" min="1" value="${p.price}" data-toc-i="${idx}" data-toc-f="price" class="toc-inp w-14 rounded border border-slate-300 px-1 py-0.5 font-mono text-xs" /></td>
-          <td class="py-1.5 px-1"><input type="number" min="0" value="${p.tvc}" data-toc-i="${idx}" data-toc-f="tvc" class="toc-inp w-14 rounded border border-slate-300 px-1 py-0.5 font-mono text-xs" /></td>
-          <td class="py-1.5 px-1"><input type="number" min="0" value="${p.demand}" data-toc-i="${idx}" data-toc-f="demand" class="toc-inp w-14 rounded border border-slate-300 px-1 py-0.5 font-mono text-xs" /></td>
-          <td class="py-1.5 pl-1"><input type="number" min="0.5" step="0.5" value="${p.bnMin}" data-toc-i="${idx}" data-toc-f="bnMin" class="toc-inp w-14 rounded border border-slate-300 px-1 py-0.5 font-mono text-xs" /></td>
-        </tr>
-      `).join('');
-
-      tbody.querySelectorAll('.toc-inp').forEach(inp => {
-        inp.addEventListener('change', () => {
-          const i = Number(inp.dataset.tocI);
-          const f = inp.dataset.tocF;
-          const v = parseFloat(inp.value);
-          if (!isNaN(v) && v >= 0) { state.toc.products[i][f] = v; renderAll(); }
-        });
-      });
-
-      document.getElementById('toc-opt-t').textContent = '$' + tocRes.optimal.totalT.toLocaleString() + '/wk';
-      document.getElementById('toc-opt-profit').textContent = `Net Profit (T − OE): ${tocRes.optimal.netProfit >= 0 ? '+' : '-'}$${Math.abs(tocRes.optimal.netProfit).toLocaleString()}/wk`;
-      document.getElementById('toc-opt-plan').textContent = 'Build: ' + tocRes.optimal.plan.map(p => `${p.name} = ${p.qty}`).join(' · ');
-
-      document.getElementById('toc-trap-t').textContent = '$' + tocRes.marginTrap.totalT.toLocaleString() + '/wk';
-      document.getElementById('toc-trap-profit').textContent = `Net Profit (T − OE): ${tocRes.marginTrap.netProfit >= 0 ? '+' : '-'}$${Math.abs(tocRes.marginTrap.netProfit).toLocaleString()}/wk`;
-      document.getElementById('toc-trap-plan').textContent = 'Build: ' + tocRes.marginTrap.plan.map(p => `${p.name} = ${p.qty}`).join(' · ');
-
-      const alertEl = document.getElementById('toc-trap-alert');
-      if (tocRes.trapDiff > 0) {
-        alertEl.innerHTML = `<strong>Margin Trap Proven:</strong> Traditional unit-margin ranking loses <strong>$${tocRes.trapDiff.toLocaleString()}/wk</strong> compared to TOC ranking${tocRes.marginTrap.netProfit < 0 && tocRes.optimal.netProfit > 0 ? ' — flipping the plant from profitable to a net loss!' : '.'}`;
-      } else {
-        alertEl.innerHTML = `<strong>No Margin Trap:</strong> Under current numbers, unit-margin ranking matches TOC ranking.`;
-      }
-
-      document.getElementById('toc-math-panel').textContent = [
-        ...tocRes.enriched.map(p =>
-          `${p.name.padEnd(10)} | T = $${p.price} − $${p.tvc} = $${p.throughput}/u | T/BN-Min = $${p.throughput} / ${p.bnMin}m = $${p.tPerMin.toFixed(2)}/min`
-        ),
-        ``,
-        `TOC Optimal Allocation (${state.toc.bottleneckCapMin} min cap):`,
-        ...tocRes.optimal.plan.map(p => `  • ${p.name}: ${p.qty} units × ${p.usedMin / (p.qty || 1) || 0}m = ${p.usedMin}m → T = $${p.tContribution.toLocaleString()}`),
-        `  Total TOC Throughput = $${tocRes.optimal.totalT.toLocaleString()} | Net Profit = $${tocRes.optimal.totalT.toLocaleString()} − $${state.toc.operatingExpense.toLocaleString()} = $${tocRes.optimal.netProfit.toLocaleString()}`,
-        ``,
-        `Margin-Trap Allocation (Unit Margin order):`,
-        ...tocRes.marginTrap.plan.map(p => `  • ${p.name}: ${p.qty} units → ${p.usedMin}m → T = $${p.tContribution.toLocaleString()}`),
-        `  Total Trap Throughput = $${tocRes.marginTrap.totalT.toLocaleString()} | Net Profit = $${tocRes.marginTrap.netProfit.toLocaleString()}`,
-        `  Margin Trap Penalty   = $${tocRes.trapDiff.toLocaleString()}/wk`
-      ].join('\n');
-
-      destroyChart(chartToc);
-      chartToc = new Chart(document.getElementById('chart-toc'), {
-        type: 'bar',
-        data: {
-          labels: tocRes.enriched.map(p => p.name),
-          datasets: [
-            {
-              label: 'Unit Margin ($/unit)',
-              data: tocRes.enriched.map(p => p.throughput),
-              backgroundColor: '#94a3b8',
-              borderRadius: 6,
-              yAxisID: 'y'
-            },
-            {
-              label: 'Throughput / BN Min ($/min)',
-              data: tocRes.enriched.map(p => Number(p.tPerMin.toFixed(2))),
-              backgroundColor: '#10b981',
-              borderRadius: 6,
-              yAxisID: 'y1'
-            }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: '$/Unit' } },
-            y1: { type: 'linear', position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: '$/BN Min' } }
-          }
-        }
-      });
-    }
-
-    function renderDataTab() {
-      const tbody = document.getElementById('data-preview-tbody');
-      tbody.innerHTML = state.stations.map(s => `
-        <tr>
-          <td class="py-1.5 font-sans font-medium text-slate-900">${s.name}</td>
-          <td class="py-1.5">${s.cycleMin.toFixed(2)}</td>
-          <td class="py-1.5">${s.breakdownMin}</td>
-          <td class="py-1.5">${s.changeoverMin}</td>
-          <td class="py-1.5">${s.defects}</td>
-        </tr>
-      `).join('');
-
-      const csvText = [
-        'station,cycle_time_min,breakdown_min,changeover_min,defects',
-        ...state.stations.map(s => `${s.name},${s.cycleMin},${s.breakdownMin},${s.changeoverMin},${s.defects}`)
-      ].join('\n');
-      document.getElementById('csv-paste-area').value = csvText;
-    }
-
-    // =========================================================================
-    // VALIDATION SUITE (TEXTBOOK & ROADMAP BENCHMARKS)
-    // =========================================================================
-    function runValidationSuite() {
-      const def = getDefaultState();
-      const tests = [];
-
-      // Test 1: Roadmap Skill 24 OEE Benchmark
-      const oeeBench = computeOEE({
-        shiftMin: 480, plannedStopMin: 30, breakdownMin: 45,
-        changeoverMin: 25, idealCycleMin: 1.2, totalUnits: 260, defects: 14
-      });
-      const oeePass =
-        Math.abs(oeeBench.A * 100 - 84.444) < 0.1 &&
-        Math.abs(oeeBench.P * 100 - 82.105) < 0.1 &&
-        Math.abs(oeeBench.Q * 100 - 94.615) < 0.1 &&
-        Math.abs(oeeBench.OEE * 100 - 65.60) < 0.1;
-
-      tests.push({
-        id: 'TEST-01 · Skill 24 OEE Benchmark',
-        pass: oeePass,
-        expected: 'A = 84.4%, P = 82.1%, Q = 94.6%, OEE = 65.6% (480m shift, 30m lunch, 45m brkdn, 25m chgovr, 1.2m CT, 260u, 14 def)',
-        actual: `A = ${(oeeBench.A * 100).toFixed(1)}%, P = ${(oeeBench.P * 100).toFixed(1)}%, Q = ${(oeeBench.Q * 100).toFixed(1)}%, OEE = ${(oeeBench.OEE * 100).toFixed(1)}% · Recovery = +${oeeBench.extraGoodUnits.toFixed(1)} good u/shift`,
-        loadTab: 'oee'
-      });
-
-      // Test 2: Roadmap Skill 06 RPW 14-Task Benchmark (Takt = 42s)
-      const rpwBench = computeRPW(def.rpwTasks, 42);
-      const rpwPass = rpwBench.totalWork === 210 && rpwBench.nMin === 5 && rpwBench.nActual === 6 && Math.abs(rpwBench.efficiency * 100 - 83.33) < 0.1;
-
-      tests.push({
-        id: 'TEST-02 · Skill 06 RPW Line Balancing (14 Tasks, 42s Takt)',
-        pass: rpwPass,
-        expected: '∑t = 210s, N_min = 5, RPW Actual Stations = 6, Efficiency η = 83.3%, Balance Delay = 16.7%',
-        actual: `∑t = ${rpwBench.totalWork}s, N_min = ${rpwBench.nMin}, Actual = ${rpwBench.nActual}, η = ${(rpwBench.efficiency * 100).toFixed(1)}%, Delay = ${(rpwBench.balanceDelay * 100).toFixed(1)}%`,
-        loadTab: 'balancing'
-      });
-
-      // Test 3: Roadmap Skill 21 TOC Product Mix & Margin Trap
-      const tocBench = computeTOC(def.toc);
-      const tocPass = tocBench.optimal.totalT === 10800 && tocBench.marginTrap.totalT === 7200 && tocBench.optimal.netProfit === 1800 && tocBench.marginTrap.netProfit === -1800;
-
-      tests.push({
-        id: 'TEST-03 · Skill 21 TOC Mix & Margin Trap (2,400 min/wk)',
-        pass: tocPass,
-        expected: 'TOC T = $10,800 (+$1,800 profit) vs. Margin-Trap T = $7,200 (-$1,800 loss) → $3,600/wk gap',
-        actual: `TOC T = $${tocBench.optimal.totalT.toLocaleString()} ($${tocBench.optimal.netProfit.toLocaleString()}), Trap T = $${tocBench.marginTrap.totalT.toLocaleString()} ($${tocBench.marginTrap.netProfit.toLocaleString()}), Gap = $${tocBench.trapDiff.toLocaleString()}`,
-        loadTab: 'toc'
-      });
-
-      const passCount = tests.filter(t => t.pass).length;
-      const badge = document.getElementById('nav-val-badge');
-      badge.textContent = `${passCount}/${tests.length}`;
-      badge.className = `ml-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${passCount === tests.length ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`;
-
-      document.getElementById('validation-results').innerHTML = tests.map(t => `
-        <div class="rounded-lg border ${t.pass ? 'border-emerald-200 bg-emerald-50/50' : 'border-rose-300 bg-rose-50'} p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="rounded px-2 py-0.5 font-mono text-[11px] font-bold ${t.pass ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">${t.pass ? 'PASS' : 'FAIL'}</span>
-              <span class="text-xs font-bold text-slate-900">${t.id}</span>
-            </div>
-            <button type="button" data-goto="${t.loadTab}" class="val-goto-btn text-xs font-semibold text-blue-700 hover:underline">Inspect Module →</button>
-          </div>
-          <div class="mt-2 space-y-1 font-mono text-[11px] text-slate-700">
-            <div><span class="font-bold text-slate-500">Expected:</span> ${t.expected}</div>
-            <div><span class="font-bold text-slate-500">Computed:</span> ${t.actual}</div>
-          </div>
-        </div>
-      `).join('');
-
-      document.querySelectorAll('.val-goto-btn').forEach(btn => {
-        btn.addEventListener('click', () => switchTab(btn.dataset.goto));
-      });
-    }
-
-    function renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes) {
-      document.getElementById('print-date').textContent = new Date().toISOString().slice(0, 10);
-      document.getElementById('print-kpi-grid').innerHTML = `
-        <div class="border border-slate-300 p-2 rounded"><div class="text-[9px] uppercase text-slate-500">Line OEE</div><div class="font-mono text-sm font-bold">${(oeeRes.OEE * 100).toFixed(1)}%</div></div>
-        <div class="border border-slate-300 p-2 rounded"><div class="text-[9px] uppercase text-slate-500">Constraint</div><div class="text-xs font-bold">${bnRes.bottleneck.name} (${bnRes.bottleneck.utilPct.toFixed(0)}%)</div></div>
-        <div class="border border-slate-300 p-2 rounded"><div class="text-[9px] uppercase text-slate-500">RPW Efficiency</div><div class="font-mono text-sm font-bold">${(rpwRes.efficiency * 100).toFixed(1)}% (${rpwRes.nActual} st)</div></div>
-        <div class="border border-slate-300 p-2 rounded"><div class="text-[9px] uppercase text-slate-500">TOC Gain</div><div class="font-mono text-sm font-bold">+$${tocRes.trapDiff.toLocaleString()}/wk</div></div>
-      `;
-      document.getElementById('print-findings').innerHTML = document.getElementById('diagnosis-list').innerHTML;
-      document.getElementById('print-oee-summary').textContent =
-        `Planned: ${oeeRes.plannedTime}m | Run: ${oeeRes.runTime}m | A=${(oeeRes.A * 100).toFixed(1)}% P=${(oeeRes.P * 100).toFixed(1)}% Q=${(oeeRes.Q * 100).toFixed(1)}%\n` +
-        `Takt: ${bnRes.taktMin.toFixed(2)}m | Bottleneck CT: ${bnRes.bottleneck.cycleMin.toFixed(2)}m | Cap: ${Math.floor(bnRes.lineCap)} u/shift`;
-    }
-
-    // =========================================================================
-    // CSV PARSING & EXPORT
-    // =========================================================================
-    function applyCsvText(text) {
-      const lines = text.trim().split(/\r?\n/).filter(Boolean);
-      if (lines.length < 2) { showToast('CSV must include a header row and at least 1 station.'); return; }
-      const parsed = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(',').map(c => c.trim());
-        if (cols.length < 5) continue;
-        const ct = parseFloat(cols[1]);
-        const brk = parseFloat(cols[2]) || 0;
-        const chg = parseFloat(cols[3]) || 0;
-        const def = parseInt(cols[4], 10) || 0;
-        if (!cols[0] || isNaN(ct) || ct <= 0) continue;
-        parsed.push({ name: cols[0], cycleMin: ct, breakdownMin: brk, changeoverMin: chg, defects: def });
-      }
-      if (parsed.length === 0) { showToast('No valid station rows found in CSV.'); return; }
-      state.stations = parsed;
-      state.oee.breakdownMin = parsed.reduce((a, s) => a + s.breakdownMin, 0);
-      state.oee.changeoverMin = parsed.reduce((a, s) => a + s.changeoverMin, 0);
-      state.oee.defects = parsed.reduce((a, s) => a + s.defects, 0);
-      renderAll();
-      showToast(`Imported ${parsed.length} stations and updated OEE totals.`);
-    }
-
-    // =========================================================================
-    // NAVIGATION & EVENT WIRING
-    // =========================================================================
-    function switchTab(tabId) {
-      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      const panel = document.getElementById('tab-' + tabId);
-      const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-      if (panel) panel.classList.remove('hidden');
-      if (btn) btn.classList.add('active');
-    }
-
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-    });
-
-    // OEE inputs
-    const oeeFieldMap = {
-      'oee-shift': 'shiftMin',
-      'oee-planned-stop': 'plannedStopMin',
-      'oee-breakdown': 'breakdownMin',
-      'oee-changeover': 'changeoverMin',
-      'oee-ideal-ct': 'idealCycleMin',
-      'oee-total-units': 'totalUnits',
-      'oee-defects': 'defects'
-    };
-    Object.entries(oeeFieldMap).forEach(([id, key]) => {
-      document.getElementById(id).addEventListener('input', (e) => {
-        const v = parseFloat(e.target.value);
-        if (!isNaN(v) && v >= 0) {
-          state.oee[key] = v;
-          renderAll();
-        }
-      });
-    });
-
-    // Bottleneck demand
-    document.getElementById('bn-demand').addEventListener('input', (e) => {
-      const v = parseInt(e.target.value, 10);
-      if (!isNaN(v) && v > 0) { state.shiftDemand = v; renderAll(); }
-    });
-
-    // RPW takt & add task
-    document.getElementById('rpw-takt').addEventListener('input', (e) => {
-      const v = parseFloat(e.target.value);
-      if (!isNaN(v) && v > 0) { state.rpwTaktSec = v; renderAll(); }
-    });
-    document.getElementById('btn-rpw-add').addEventListener('click', () => {
-      const nextNum = state.rpwTasks.length + 1;
-      const lastId = state.rpwTasks.length ? state.rpwTasks[state.rpwTasks.length - 1].id : null;
-      state.rpwTasks.push({ id: 'T' + nextNum, time: 10, preds: lastId ? [lastId] : [] });
-      renderAll();
-      showToast(`Added task T${nextNum}.`);
-    });
-
-    // TOC cap & OE
-    document.getElementById('toc-cap').addEventListener('input', (e) => {
-      const v = parseFloat(e.target.value);
-      if (!isNaN(v) && v > 0) { state.toc.bottleneckCapMin = v; renderAll(); }
-    });
-    document.getElementById('toc-oe').addEventListener('input', (e) => {
-      const v = parseFloat(e.target.value);
-      if (!isNaN(v) && v >= 0) { state.toc.operatingExpense = v; renderAll(); }
-    });
-
-    // CSV & Buttons
-    document.getElementById('csv-file-input').addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => applyCsvText(String(reader.result || ''));
-      reader.readAsText(file);
-    });
-    document.getElementById('btn-apply-csv').addEventListener('click', () => {
-      applyCsvText(document.getElementById('csv-paste-area').value);
-    });
-    document.getElementById('btn-download-csv').addEventListener('click', () => {
-      const text = document.getElementById('csv-paste-area').value;
-      const blob = new Blob([text], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'automotive_5station_sample.csv';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Downloaded sample CSV.');
-    });
-
-    document.getElementById('btn-reset-sample').addEventListener('click', () => {
-      state = getDefaultState();
-      renderAll();
-      showToast('Reset to 5-station automotive sample dataset.');
-    });
-
-    document.getElementById('btn-print-report').addEventListener('click', () => {
-      window.print();
-    });
-
-    document.getElementById('btn-rerun-tests').addEventListener('click', () => {
-      runValidationSuite();
-      showToast('Re-ran all 3 textbook benchmark tests.');
-    });
-
-    // Init
-    window.addEventListener('DOMContentLoaded', () => {
-      if (window.lucide) lucide.createIcons();
-      renderTriage();
-      renderAll();
-    });
-  </script>
+  <script src="./vendor/chart.umd.min.js"></script>
+  <script src="./js/calculations.js"></script>
+  <script src="./js/app.js"></script>
 </body>
 </html>

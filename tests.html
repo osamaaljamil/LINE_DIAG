@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Line Diagnostic — Automated Validation Suite</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="brand-mark">LD</div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="brand-title">Line Diagnostic · Validation Suite</h1>
+              <span class="status-pill">Offline Pure-JS Tests</span>
+            </div>
+            <p class="brand-subtitle">OEE · Six Big Losses · Kanban · Little's Law · CSV Downtime Pareto · RPW · TOC</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <a href="./index.html" class="btn btn-secondary">← Back to Line Diagnostic</a>
+          <button id="btn-rerun-tests" type="button" class="btn btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Re-Run Tests</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-workspace space-y-5">
+    <section id="test-summary" class="test-summary-banner" data-status="pass">
+      <div>
+        <div class="section-heading">Execution Summary</div>
+        <p id="test-summary-detail" class="mt-1 text-xs text-slate-700">Running validation suite…</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="test-summary-badge" class="badge-pass">RUNNING</span>
+        <span id="test-summary-count" class="font-mono text-sm font-bold tabular-nums">0 / 0</span>
+      </div>
+    </section>
+
+    <section id="test-results-list" class="space-y-3" aria-label="Test case results"></section>
+  </main>
+
+  <script src="./js/calculations.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function runAllTests() {
+        const Calc = window.LineDiagCalc;
+        const cases = [];
+
+        // 1. OEE Benchmark (Skill 24)
+        (function () {
+          const input = {
+            shiftMin: 480,
+            plannedStopMin: 30,
+            breakdownMin: 45,
+            changeoverMin: 25,
+            idealCycleMin: 1.2,
+            totalUnits: 260,
+            defects: 14
+          };
+          const res = Calc.computeOEE(input);
+          const pass =
+            Math.abs(res.A * 100 - 84.444) < 0.1 &&
+            Math.abs(res.P * 100 - 82.105) < 0.1 &&
+            Math.abs(res.Q * 100 - 94.615) < 0.1 &&
+            Math.abs(res.OEE * 100 - 65.60) < 0.1;
+
+          cases.push({
+            id: 'oee-benchmark',
+            title: 'OEE Benchmark (Skill 24: 480m shift, 30m lunch, 45m brk, 25m chg, 1.2m CT, 260u, 14 def)',
+            pass: pass,
+            expected: 'A = 84.4%, P = 82.1%, Q = 94.6%, OEE = 65.6%',
+            actual: `A = ${(res.A * 100).toFixed(1)}%, P = ${(res.P * 100).toFixed(1)}%, Q = ${(res.Q * 100).toFixed(1)}%, OEE = ${(res.OEE * 100).toFixed(1)}%`,
+            trace: `Planned = 480 - 30 = ${res.plannedTime}m | Run = 450 - (45 + 25) = ${res.runTime}m | NetRun = 1.2 * 260 = ${res.netRunTime}m | Good = 260 - 14 = ${res.goodUnits}`
+          });
+        })();
+
+        // 2. OEE Optional Six Big Losses Split
+        (function () {
+          const base = Calc.computeOEE({
+            shiftMin: 480, plannedStopMin: 30, breakdownMin: 45,
+            changeoverMin: 25, idealCycleMin: 1.2, totalUnits: 260, defects: 14
+          });
+          const res = Calc.computeOEE({
+            shiftMin: 480, plannedStopMin: 30, breakdownMin: 45,
+            changeoverMin: 25, idealCycleMin: 1.2, totalUnits: 260, defects: 14,
+            minorStopsMin: 20, reducedSpeedMin: 48, startupRejects: 4, productionRejects: 10
+          });
+          const six = res.sixBigLosses;
+          const sumLosses =
+            six.breakdownsMin + six.changeoversMin + six.minorStopsMin +
+            six.reducedSpeedMin + six.productionRejectsMin + six.startupRejectsMin;
+
+          const pass =
+            Math.abs(res.A - base.A) < 1e-9 &&
+            Math.abs(res.P - base.P) < 1e-9 &&
+            Math.abs(res.Q - base.Q) < 1e-9 &&
+            Math.abs(res.OEE - base.OEE) < 1e-9 &&
+            Math.abs(six.minorStopsMin - 20) < 1e-9 &&
+            Math.abs(six.reducedSpeedMin - 48) < 1e-9 &&
+            Math.abs(six.productionRejectsMin - 12.0) < 1e-6 &&
+            Math.abs(six.startupRejectsMin - 4.8) < 1e-6 &&
+            Math.abs(sumLosses - 154.8) < 1e-6 &&
+            Math.abs(res.fullyProdTime + sumLosses - res.plannedTime) < 1e-6;
+
+          cases.push({
+            id: 'oee-six-big-losses-optional',
+            title: 'OEE Optional Six Big Losses Split (non-intrusive on A/P/Q/OEE)',
+            pass: pass,
+            expected: 'A/P/Q/OEE unchanged; Six Big Losses = 45 + 25 + 20 + 48 + 12.0 + 4.8 = 154.8 min (450 - 295.2)',
+            actual: `OEE = ${(res.OEE * 100).toFixed(1)}%, Six Big Losses = ${six.breakdownsMin} + ${six.changeoversMin} + ${six.minorStopsMin} + ${six.reducedSpeedMin} + ${six.productionRejectsMin.toFixed(1)} + ${six.startupRejectsMin.toFixed(1)} = ${sumLosses.toFixed(1)} min`,
+            trace: `Fully Productive = ${res.fullyProdTime.toFixed(1)}m + Total Losses ${sumLosses.toFixed(1)}m = ${(res.fullyProdTime + sumLosses).toFixed(1)}m (Planned ${res.plannedTime.toFixed(1)}m)`
+          });
+        })();
+
+        // 3. Kanban Benchmark
+        (function () {
+          const res = Calc.computeKanban({
+            shiftDemand: 480,
+            shiftHours: 8,
+            leadTimeHours: 4,
+            binSize: 30,
+            safetyFactorPct: 15
+          });
+          const resDirect = Calc.computeKanban({
+            demandPerHour: 60,
+            leadTimeHours: 4,
+            binSize: 30,
+            safetyFactor: 0.15
+          });
+          const pass =
+            res.valid === true &&
+            resDirect.valid === true &&
+            Math.abs(res.demandPerHour - 60) < 1e-9 &&
+            Math.abs(res.rawCards - 9.2) < 1e-9 &&
+            res.cards === 10 &&
+            resDirect.cards === 10;
+
+          cases.push({
+            id: 'kanban-benchmark',
+            title: 'Kanban Sizing Benchmark (480/8h shift, L=4h, C=30, a=15%)',
+            pass: pass,
+            expected: 'D = 60/h, raw = 9.2, N = ceil(60 * 4 * 1.15 / 30) = 10 cards',
+            actual: `D = ${res.demandPerHour}/h, raw = ${res.rawCards.toFixed(2)}, N = ${res.cards} cards (direct D=60 -> ${resDirect.cards})`,
+            trace: `N = ceil((${res.demandPerHour} * ${res.leadTimeHours} * (1 + ${res.safetyFactor})) / ${res.binSize}) = ceil(${res.rawCards.toFixed(2)}) = ${res.cards}`
+          });
+        })();
+
+        // 4. Little's Law WIP = 600
+        (function () {
+          const res = Calc.computeLittlesLaw({ throughput: 60, wip: 600 });
+          const pass = res.valid === true && res.solvedFor === 'leadTime' && Math.abs(res.leadTime - 10) < 1e-9;
+
+          cases.push({
+            id: 'littles-law-600',
+            title: "Little's Law Benchmark (Throughput = 60 units/h, WIP = 600)",
+            pass: pass,
+            expected: 'LeadTime = 600 / 60 = 10 h',
+            actual: `LeadTime = ${res.leadTime} h (solvedFor=${res.solvedFor})`,
+            trace: `LeadTime = WIP / Throughput = 600 / 60 = ${res.leadTime} h`
+          });
+        })();
+
+        // 5. Little's Law WIP = 240
+        (function () {
+          const res = Calc.computeLittlesLaw({ throughput: 60, wip: 240 });
+          const pass = res.valid === true && res.solvedFor === 'leadTime' && Math.abs(res.leadTime - 4) < 1e-9;
+
+          cases.push({
+            id: 'littles-law-240',
+            title: "Little's Law Benchmark (Throughput = 60 units/h, WIP = 240)",
+            pass: pass,
+            expected: 'LeadTime = 240 / 60 = 4 h',
+            actual: `LeadTime = ${res.leadTime} h (solvedFor=${res.solvedFor})`,
+            trace: `LeadTime = WIP / Throughput = 240 / 60 = ${res.leadTime} h`
+          });
+        })();
+
+        // 6. Downtime Pareto & RFC-4180 CSV Parsing
+        (function () {
+          const csvText = [
+            'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+            'S1 Stamping Press,1.15,18,15,3,Die Jam & Tooling Setup',
+            'S2 CNC Drilling,1.55,22,10,5,Spindle Tool Breakage & Fixture Change',
+            'S3 Robotic Weld,1.2,5,0,2,Weld Tip Fouling Fault',
+            'S4 Deburr & Wash,0.95,0,0,1,None',
+            'S5 Final QC & Pack,1.1,0,0,3,None'
+          ].join('\n');
+
+          const quotedCsv = [
+            'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+            '"S1, Press ""A""",1.25,10,5,1,"Die ""Jam"", Setup"'
+          ].join('\n');
+
+          const parsed = Calc.parseStationCsv(csvText);
+          const quotedParsed = Calc.parseStationCsv(quotedCsv);
+
+          const paretoBase = Calc.computeDowntimePareto(parsed.stations, { breakdownMin: 45, changeoverMin: 25 });
+          const paretoScaled = Calc.computeDowntimePareto(parsed.stations, { breakdownMin: 90, changeoverMin: 25 });
+
+          const m = new Map(paretoBase.items.map(function (it) { return [it.reason, it.minutes]; }));
+          const quotedOk =
+            !quotedParsed.error &&
+            quotedParsed.stations.length === 1 &&
+            quotedParsed.stations[0].name === 'S1, Press "A"' &&
+            quotedParsed.stations[0].downtimeReason === 'Die "Jam", Setup';
+
+          const pass =
+            !parsed.error &&
+            parsed.stations.length === 5 &&
+            quotedOk &&
+            paretoBase.items.length === 3 &&
+            Math.abs((m.get('Die Jam & Tooling Setup') || 0) - 33) < 1e-6 &&
+            Math.abs((m.get('Spindle Tool Breakage & Fixture Change') || 0) - 32) < 1e-6 &&
+            Math.abs((m.get('Weld Tip Fouling Fault') || 0) - 5) < 1e-6 &&
+            Math.abs(paretoBase.totalDowntimeMin - 70) < 1e-6 &&
+            Math.abs(paretoScaled.totalDowntimeMin - 115) < 1e-6;
+
+          cases.push({
+            id: 'downtime-pareto-csv',
+            title: 'CSV Parser (RFC-4180 Quotes) & Downtime Pareto Scaling',
+            pass: pass,
+            expected: '3 active reasons (33m, 32m, 5m = 70m); manual OEE (90m brk + 25m chg) scales to 115m; quoted CSV preserved',
+            actual: `Base = ${paretoBase.items.map(function (i) { return i.reason + ': ' + i.minutes + 'm'; }).join(', ')} (Total ${paretoBase.totalDowntimeMin}m) | Scaled Total = ${paretoScaled.totalDowntimeMin}m | Quoted OK = ${quotedOk}`,
+            trace: `Base CSV totals: 45m brk + 25m chg = 70m -> Manual 90m brk (×2.0) + 25m chg (×1.0) = 115m`
+          });
+        })();
+
+        // 7. RPW Benchmark (Skill 06)
+        (function () {
+          const tasks = [
+            { id: 'T1', time: 14, preds: [] },
+            { id: 'T2', time: 18, preds: ['T1'] },
+            { id: 'T3', time: 12, preds: ['T1'] },
+            { id: 'T4', time: 16, preds: ['T2'] },
+            { id: 'T5', time: 10, preds: ['T2', 'T3'] },
+            { id: 'T6', time: 15, preds: ['T3'] },
+            { id: 'T7', time: 20, preds: ['T4'] },
+            { id: 'T8', time: 14, preds: ['T5'] },
+            { id: 'T9', time: 11, preds: ['T6'] },
+            { id: 'T10', time: 18, preds: ['T7', 'T8'] },
+            { id: 'T11', time: 16, preds: ['T8', 'T9'] },
+            { id: 'T12', time: 15, preds: ['T10'] },
+            { id: 'T13', time: 19, preds: ['T11'] },
+            { id: 'T14', time: 12, preds: ['T12', 'T13'] }
+          ];
+          const res = Calc.computeRPW(tasks, 42);
+          const pass =
+            res.totalWork === 210 &&
+            res.nMin === 5 &&
+            res.nActual === 6 &&
+            Math.abs(res.efficiency * 100 - 83.333) < 0.1;
+
+          cases.push({
+            id: 'rpw-benchmark',
+            title: 'RPW Line Balancing Benchmark (Skill 06: 14 tasks, 42s Takt)',
+            pass: pass,
+            expected: 'totalWork = 210s, nMin = 5, nActual = 6 stations, efficiency = 83.3%',
+            actual: `totalWork = ${res.totalWork}s, nMin = ${res.nMin}, nActual = ${res.nActual}, efficiency = ${(res.efficiency * 100).toFixed(1)}%`,
+            trace: `η = 210 / (6 * 42) = ${(res.efficiency * 100).toFixed(2)}% | Balance Delay = ${(res.balanceDelay * 100).toFixed(2)}%`
+          });
+        })();
+
+        // 8. TOC Throughput Accounting Benchmark (Skill 21)
+        (function () {
+          const res = Calc.computeTOC({
+            bottleneckCapMin: 2400,
+            operatingExpense: 9000,
+            products: [
+              { name: 'Product A', price: 120, tvc: 45, demand: 100, bnMin: 25 },
+              { name: 'Product B', price: 90, tvc: 40, demand: 120, bnMin: 10 },
+              { name: 'Product C', price: 105, tvc: 45, demand: 100, bnMin: 15 }
+            ]
+          });
+          const pass =
+            res.optimal.totalT === 10800 &&
+            res.marginTrap.totalT === 7200 &&
+            res.optimal.netProfit === 1800 &&
+            res.marginTrap.netProfit === -1800 &&
+            res.trapDiff === 3600;
+
+          cases.push({
+            id: 'toc-benchmark',
+            title: 'TOC Throughput Accounting Benchmark (Skill 21: 2,400 min/wk)',
+            pass: pass,
+            expected: 'Optimal T = $10,800 (+$1,800) vs Margin Trap T = $7,200 (-$1,800), diff = $3,600',
+            actual: `Optimal T = $${res.optimal.totalT.toLocaleString()} ($${res.optimal.netProfit.toLocaleString()}), Trap T = $${res.marginTrap.totalT.toLocaleString()} ($${res.marginTrap.netProfit.toLocaleString()}), Diff = $${res.trapDiff.toLocaleString()}`,
+            trace: `Optimal: ${res.optimal.plan.map(function (p) { return p.name + '=' + p.qty; }).join(', ')} | Trap: ${res.marginTrap.plan.map(function (p) { return p.name + '=' + p.qty; }).join(', ')}`
+          });
+        })();
+
+        // Render Summary & Cards
+        const passed = cases.filter(function (c) { return c.pass; }).length;
+        const failed = cases.length - passed;
+        const allPass = failed === 0;
+
+        const summary = document.getElementById('test-summary');
+        summary.dataset.status = allPass ? 'pass' : 'fail';
+        document.getElementById('test-summary-detail').textContent = allPass
+          ? `All ${cases.length} textbook & regression validation checks passed cleanly.`
+          : `${failed} of ${cases.length} validation checks failed.`;
+
+        const sBadge = document.getElementById('test-summary-badge');
+        sBadge.textContent = allPass ? 'ALL PASS' : 'FAIL';
+        sBadge.className = allPass ? 'badge-pass' : 'badge-fail';
+        document.getElementById('test-summary-count').textContent = `${passed} / ${cases.length} PASSED`;
+
+        document.getElementById('test-results-list').innerHTML = cases.map(function (c) {
+          return `
+            <article class="test-case" data-test-id="${escapeHtml(c.id)}" data-status="${c.pass ? 'pass' : 'fail'}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="${c.pass ? 'badge-pass' : 'badge-fail'}">${c.pass ? 'PASS' : 'FAIL'}</span>
+                  <h2 class="text-sm font-bold text-slate-900">${escapeHtml(c.title)}</h2>
+                </div>
+                <span class="pill-mono">${escapeHtml(c.id)}</span>
+              </div>
+              <div class="test-trace">
+                <div><strong>Expected:</strong> ${escapeHtml(c.expected)}</div>
+                <div><strong>Actual:</strong> ${escapeHtml(c.actual)}</div>
+                <div><strong>Trace:</strong> ${escapeHtml(c.trace)}</div>
+              </div>
+            </article>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('btn-rerun-tests').addEventListener('click', runAllTests);
+      window.addEventListener('DOMContentLoaded', runAllTests);
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./sw.js').catch(function () {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

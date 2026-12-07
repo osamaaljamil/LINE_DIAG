@@ -1,6 +1,6 @@
-station,cycle_time_min,breakdown_min,changeover_min,defects
-S1 Stamping Press,1.15,18,15,3
-S2 CNC Drilling,1.55,22,10,5
-S3 Robotic Weld,1.2,5,0,2
-S4 Deburr & Wash,0.95,0,0,1
-S5 Final QC & Pack,1.1,0,0,3
+station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason
+S1 Stamping Press,1.15,18,15,3,Die Jam & Tooling Setup
+S2 CNC Drilling,1.55,22,10,5,Spindle Tool Breakage & Fixture Change
+S3 Robotic Weld,1.2,5,0,2,Weld Tip Fouling Fault
+S4 Deburr & Wash,0.95,0,0,1,None
+S5 Final QC & Pack,1.1,0,0,3,None

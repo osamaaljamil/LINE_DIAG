@@ -1,0 +1,901 @@
+/**
+ * Line Diagnostic PWA — Pure Calculation Engine
+ *
+ * Offline-first industrial engineering calculation module with zero DOM or
+ * Chart.js dependencies. Exposes all functions on `window.LineDiagCalc` (for
+ * browser scripts without ES module CORS issues) and `module.exports` (for
+ * optional Node/CLI verification).
+ */
+(function (globalScope) {
+  'use strict';
+
+  // ===========================================================================
+  // STRICT NUMERIC VALIDATION HELPERS
+  // ===========================================================================
+
+  /**
+   * Parse a strict finite number.
+   * Rejects empty/whitespace-only strings, null, undefined, booleans,
+   * objects, NaN, and +/-Infinity.
+   *
+   * @param {*} v
+   * @returns {number|null}
+   */
+  function parseFiniteNum(v) {
+    if (typeof v === 'number') {
+      return Number.isFinite(v) ? v : null;
+    }
+    if (typeof v === 'string') {
+      const trimmed = v.trim();
+      if (trimmed === '') return null;
+      const num = Number(trimmed);
+      return Number.isFinite(num) ? num : null;
+    }
+    return null;
+  }
+
+  /**
+   * Coerce a value to a finite non-negative number, defaulting invalid or
+   * negative inputs to 0.
+   *
+   * @param {*} v
+   * @returns {number}
+   */
+  function toNonNeg(v) {
+    const n = parseFiniteNum(v);
+    return n !== null && n >= 0 ? n : 0;
+  }
+
+  /**
+   * Determine whether an optional numeric input was explicitly supplied
+   * as a valid finite non-negative number.
+   *
+   * @param {*} v
+   * @returns {boolean}
+   */
+  function hasOpt(v) {
+    const n = parseFiniteNum(v);
+    return n !== null && n >= 0;
+  }
+
+  // ===========================================================================
+  // 1. OEE & SIX BIG LOSSES ENGINE
+  // ===========================================================================
+
+  /**
+   * Compute Overall Equipment Effectiveness (OEE) and the Six Big Losses
+   * breakdown. Optional split inputs (`minorStopsMin`, `reducedSpeedMin`,
+   * `startupRejects`, `productionRejects`) only subdivide existing speed and
+   * quality losses and NEVER alter A, P, Q, or OEE.
+   *
+   * @param {Object} input
+   * @returns {Object}
+   */
+  function computeOEE(input) {
+    const o = input && typeof input === 'object' ? input : {};
+
+    // 7 required inputs sanitized to non-negative finite numbers
+    const shiftMin = toNonNeg(o.shiftMin);
+    const plannedStopMin = toNonNeg(o.plannedStopMin);
+    const breakdownMin = toNonNeg(o.breakdownMin);
+    const changeoverMin = toNonNeg(o.changeoverMin);
+    const idealCycleMin = toNonNeg(o.idealCycleMin);
+    const totalUnits = toNonNeg(o.totalUnits);
+    const defects = toNonNeg(o.defects);
+
+    // Core time & unit buckets
+    const plannedTime = Math.max(0, shiftMin - plannedStopMin);
+    const unplannedDown = Math.max(0, breakdownMin + changeoverMin);
+    const runTimeClamped = unplannedDown > plannedTime;
+    const runTime = Math.max(0, plannedTime - unplannedDown);
+    const goodUnits = Math.max(0, totalUnits - defects);
+
+    // OEE factors
+    const A = plannedTime > 0 ? runTime / plannedTime : 0;
+    const netRunTime = idealCycleMin * totalUnits;
+    const performanceOver100 = runTime > 0 && netRunTime > runTime;
+    const P = runTime > 0 ? netRunTime / runTime : 0;
+    const Q = totalUnits > 0 ? goodUnits / totalUnits : 0;
+    const OEE = A * P * Q;
+
+    // Loss time buckets
+    const fullyProdTime = idealCycleMin * goodUnits;
+    const speedLossClamped = netRunTime > runTime;
+    const speedLossMin = Math.max(0, runTime - netRunTime);
+    const qualityLossMin = Math.max(0, netRunTime - fullyProdTime);
+
+    // Six Big Losses: Performance split (Minor Stops vs. Reduced Speed)
+    const hasMinor = hasOpt(o.minorStopsMin);
+    const hasSpeed = hasOpt(o.reducedSpeedMin);
+    let minorStopsLossMin = 0;
+    let reducedSpeedLossMin = speedLossMin;
+    let performanceSplitMode = 'unsplit';
+    let performanceSplitNote = 'Unsplit (optional Minor Stops / Reduced Speed not entered)';
+
+    if (hasMinor && !hasSpeed) {
+      performanceSplitMode = 'partial-minor';
+      const enteredMinor = parseFiniteNum(o.minorStopsMin);
+      minorStopsLossMin = Math.min(speedLossMin, enteredMinor);
+      reducedSpeedLossMin = Math.max(0, speedLossMin - minorStopsLossMin);
+      if (enteredMinor > speedLossMin + 0.05) {
+        performanceSplitNote =
+          'Entered Minor Stops (' + enteredMinor.toFixed(1) + 'm) exceeded total speed loss (' +
+          speedLossMin.toFixed(1) + 'm); capped to ' + minorStopsLossMin.toFixed(1) + 'm.';
+      } else {
+        performanceSplitNote = 'Partial split: Reduced Speed derived as remainder of speed loss.';
+      }
+    } else if (!hasMinor && hasSpeed) {
+      performanceSplitMode = 'partial-speed';
+      const enteredSpeed = parseFiniteNum(o.reducedSpeedMin);
+      reducedSpeedLossMin = Math.min(speedLossMin, enteredSpeed);
+      minorStopsLossMin = Math.max(0, speedLossMin - reducedSpeedLossMin);
+      if (enteredSpeed > speedLossMin + 0.05) {
+        performanceSplitNote =
+          'Entered Reduced Speed (' + enteredSpeed.toFixed(1) + 'm) exceeded total speed loss (' +
+          speedLossMin.toFixed(1) + 'm); capped to ' + reducedSpeedLossMin.toFixed(1) + 'm.';
+      } else {
+        performanceSplitNote = 'Partial split: Minor Stops derived as remainder of speed loss.';
+      }
+    } else if (hasMinor && hasSpeed) {
+      performanceSplitMode = 'explicit';
+      const m = parseFiniteNum(o.minorStopsMin);
+      const r = parseFiniteNum(o.reducedSpeedMin);
+      const sum = m + r;
+      if (sum <= 0) {
+        minorStopsLossMin = 0;
+        reducedSpeedLossMin = speedLossMin;
+        performanceSplitNote = speedLossMin > 0.05
+          ? 'Both split fields entered as 0m; assigned ' + speedLossMin.toFixed(1) + 'm speed loss to Reduced Speed.'
+          : 'Explicit split (0m speed loss).';
+      } else {
+        minorStopsLossMin = (m / sum) * speedLossMin;
+        reducedSpeedLossMin = (r / sum) * speedLossMin;
+        if (Math.abs(sum - speedLossMin) > 0.05) {
+          performanceSplitNote =
+            'Entered ' + sum.toFixed(1) + 'm (' + m.toFixed(1) + 'm + ' + r.toFixed(1) +
+            'm) scaled proportionally to reconcile with ' + speedLossMin.toFixed(1) + 'm speed loss.';
+        } else {
+          performanceSplitNote = 'Explicit split reconciling to total speed loss.';
+        }
+      }
+    }
+
+    // Six Big Losses: Quality split (Startup Rejects vs. Production Rejects)
+    const effectiveDefects = Math.min(totalUnits, defects);
+    const hasStartup = hasOpt(o.startupRejects);
+    const hasProd = hasOpt(o.productionRejects);
+    let startupRejectsUnits = 0;
+    let productionRejectsUnits = effectiveDefects;
+    let startupRejectsMin = 0;
+    let productionRejectsMin = qualityLossMin;
+    let qualitySplitMode = 'unsplit';
+    let qualitySplitNote = 'Unsplit (optional Startup / Production Rejects not entered)';
+
+    if (hasStartup && !hasProd) {
+      qualitySplitMode = 'partial-startup';
+      const enteredStartup = parseFiniteNum(o.startupRejects);
+      startupRejectsUnits = Math.min(effectiveDefects, enteredStartup);
+      productionRejectsUnits = Math.max(0, effectiveDefects - startupRejectsUnits);
+      startupRejectsMin = effectiveDefects > 0 ? qualityLossMin * (startupRejectsUnits / effectiveDefects) : 0;
+      productionRejectsMin = Math.max(0, qualityLossMin - startupRejectsMin);
+      if (enteredStartup > effectiveDefects + 0.01) {
+        qualitySplitNote =
+          'Entered Startup Rejects (' + enteredStartup.toFixed(1) + ') exceeded defects (' +
+          effectiveDefects.toFixed(1) + '); capped to ' + startupRejectsUnits.toFixed(1) + ' units.';
+      } else {
+        qualitySplitNote = 'Partial split: Production Rejects derived from remaining defects.';
+      }
+    } else if (!hasStartup && hasProd) {
+      qualitySplitMode = 'partial-production';
+      const enteredProd = parseFiniteNum(o.productionRejects);
+      productionRejectsUnits = Math.min(effectiveDefects, enteredProd);
+      startupRejectsUnits = Math.max(0, effectiveDefects - productionRejectsUnits);
+      productionRejectsMin = effectiveDefects > 0 ? qualityLossMin * (productionRejectsUnits / effectiveDefects) : 0;
+      startupRejectsMin = Math.max(0, qualityLossMin - productionRejectsMin);
+      if (enteredProd > effectiveDefects + 0.01) {
+        qualitySplitNote =
+          'Entered Production Rejects (' + enteredProd.toFixed(1) + ') exceeded defects (' +
+          effectiveDefects.toFixed(1) + '); capped to ' + productionRejectsUnits.toFixed(1) + ' units.';
+      } else {
+        qualitySplitNote = 'Partial split: Startup Rejects derived from remaining defects.';
+      }
+    } else if (hasStartup && hasProd) {
+      qualitySplitMode = 'explicit';
+      const s = parseFiniteNum(o.startupRejects);
+      const p = parseFiniteNum(o.productionRejects);
+      const sum = s + p;
+      if (sum <= 0) {
+        startupRejectsUnits = 0;
+        productionRejectsUnits = effectiveDefects;
+        startupRejectsMin = 0;
+        productionRejectsMin = qualityLossMin;
+        qualitySplitNote = effectiveDefects > 0
+          ? 'Both reject fields entered as 0; assigned ' + effectiveDefects + ' defects to Production Rejects.'
+          : 'Explicit split (0 defects).';
+      } else {
+        startupRejectsUnits = effectiveDefects * (s / sum);
+        productionRejectsUnits = effectiveDefects * (p / sum);
+        startupRejectsMin = qualityLossMin * (s / sum);
+        productionRejectsMin = qualityLossMin * (p / sum);
+        if (Math.abs(sum - effectiveDefects) > 0.01) {
+          qualitySplitNote =
+            'Entered ' + sum.toFixed(1) + ' rejects (' + s.toFixed(1) + ' + ' + p.toFixed(1) +
+            ') scaled proportionally to ' + effectiveDefects.toFixed(1) + ' effective defects.';
+        } else {
+          qualitySplitNote = 'Explicit split reconciling to total defects.';
+        }
+      }
+    }
+
+    const totalLossMin = breakdownMin + changeoverMin + speedLossMin + qualityLossMin;
+
+    // Breakdown-halving what-if recovery at current good-unit run rate
+    const savedMin = breakdownMin * 0.5;
+    const goodRatePerMin = runTime > 0 ? goodUnits / runTime : 0;
+    const extraGoodUnits = savedMin * goodRatePerMin;
+
+    return {
+      plannedTime: plannedTime,
+      unplannedDown: unplannedDown,
+      runTime: runTime,
+      runTimeClamped: runTimeClamped,
+      netRunTime: netRunTime,
+      fullyProdTime: fullyProdTime,
+      goodUnits: goodUnits,
+      speedLossMin: speedLossMin,
+      speedLossClamped: speedLossClamped,
+      qualityLossMin: qualityLossMin,
+      performanceOver100: performanceOver100,
+      A: A,
+      P: P,
+      Q: Q,
+      OEE: OEE,
+      savedMin: savedMin,
+      extraGoodUnits: extraGoodUnits,
+      sixBigLosses: {
+        breakdownsMin: breakdownMin,
+        changeoversMin: changeoverMin,
+        minorStopsMin: minorStopsLossMin,
+        reducedSpeedMin: reducedSpeedLossMin,
+        productionRejectsMin: productionRejectsMin,
+        startupRejectsMin: startupRejectsMin,
+        startupRejectsUnits: startupRejectsUnits,
+        productionRejectsUnits: productionRejectsUnits,
+        performanceSplitMode: performanceSplitMode,
+        performanceSplitNote: performanceSplitNote,
+        qualitySplitMode: qualitySplitMode,
+        qualitySplitNote: qualitySplitNote,
+        totalLossMin: totalLossMin
+      }
+    };
+  }
+
+  // ===========================================================================
+  // 2. CSV-BACKED DOWNTIME PARETO (SCALED TO MANUAL OEE INPUTS)
+  // ===========================================================================
+
+  /**
+   * Normalize a station's downtime reason, falling back to `<Station> Downtime`
+   * when blank, None, or N/A.
+   *
+   * @param {Object} station
+   * @returns {string}
+   */
+  function normalizeDowntimeReason(station) {
+    const raw = station && typeof station.downtimeReason === 'string'
+      ? station.downtimeReason.trim()
+      : '';
+    if (!raw || /^none$/i.test(raw) || /^n\/a$/i.test(raw)) {
+      const name = station && station.name ? String(station.name).trim() : 'Station';
+      return (name || 'Station') + ' Downtime';
+    }
+    return raw;
+  }
+
+  /**
+   * Build a sorted Pareto distribution of downtime minutes by CSV reason while
+   * scaling station breakdown and changeover minutes to match manual OEE inputs.
+   *
+   * @param {Array<Object>} stations
+   * @param {Object} oeeInput
+   * @returns {Object}
+   */
+  function computeDowntimePareto(stations, oeeInput) {
+    const stationList = Array.isArray(stations) ? stations : [];
+    const oee = oeeInput && typeof oeeInput === 'object' ? oeeInput : {};
+
+    let csvBreakdown = 0;
+    let csvChangeover = 0;
+    for (let i = 0; i < stationList.length; i++) {
+      csvBreakdown += toNonNeg(stationList[i] && stationList[i].breakdownMin);
+      csvChangeover += toNonNeg(stationList[i] && stationList[i].changeoverMin);
+    }
+
+    const manualBreakdown = toNonNeg(oee.breakdownMin);
+    const manualChangeover = toNonNeg(oee.changeoverMin);
+
+    const groups = new Map();
+
+    function addBucket(reason, breakdownPart, changeoverPart, stationName) {
+      const minutes = breakdownPart + changeoverPart;
+      if (minutes <= 0) return;
+      let entry = groups.get(reason);
+      if (!entry) {
+        entry = {
+          reason: reason,
+          minutes: 0,
+          breakdownPart: 0,
+          changeoverPart: 0,
+          stations: []
+        };
+        groups.set(reason, entry);
+      }
+      entry.minutes += minutes;
+      entry.breakdownPart += breakdownPart;
+      entry.changeoverPart += changeoverPart;
+      if (stationName && entry.stations.indexOf(stationName) === -1) {
+        entry.stations.push(stationName);
+      }
+    }
+
+    for (let i = 0; i < stationList.length; i++) {
+      const s = stationList[i] || {};
+      const stBrk = toNonNeg(s.breakdownMin);
+      const stChg = toNonNeg(s.changeoverMin);
+      const scaledBreakdown = csvBreakdown > 0 ? stBrk * (manualBreakdown / csvBreakdown) : 0;
+      const scaledChangeover = csvChangeover > 0 ? stChg * (manualChangeover / csvChangeover) : 0;
+      const reason = normalizeDowntimeReason(s);
+      addBucket(reason, scaledBreakdown, scaledChangeover, s.name ? String(s.name).trim() : '');
+    }
+
+    if (csvBreakdown === 0 && manualBreakdown > 0) {
+      addBucket('Unplanned Breakdowns (Manual)', manualBreakdown, 0, 'Manual');
+    }
+    if (csvChangeover === 0 && manualChangeover > 0) {
+      addBucket('Setup / Changeovers (Manual)', 0, manualChangeover, 'Manual');
+    }
+
+    const items = [];
+    groups.forEach(function (entry) {
+      if (entry.minutes > 0) {
+        items.push(entry);
+      }
+    });
+
+    items.sort(function (a, b) {
+      return (b.minutes - a.minutes) || a.reason.localeCompare(b.reason);
+    });
+
+    const totalDowntimeMin = items.reduce(function (acc, item) {
+      return acc + item.minutes;
+    }, 0);
+
+    let runningPct = 0;
+    for (let i = 0; i < items.length; i++) {
+      const pct = totalDowntimeMin > 0 ? (items[i].minutes / totalDowntimeMin) * 100 : 0;
+      runningPct += pct;
+      items[i].pct = pct;
+      items[i].cumulativePct = i === items.length - 1 ? 100 : Math.min(100, runningPct);
+    }
+
+    return {
+      items: items,
+      totalDowntimeMin: totalDowntimeMin,
+      csvBreakdown: csvBreakdown,
+      csvChangeover: csvChangeover,
+      manualBreakdown: manualBreakdown,
+      manualChangeover: manualChangeover
+    };
+  }
+
+  // ===========================================================================
+  // 3. KANBAN SIZING ENGINE
+  // ===========================================================================
+
+  /**
+   * Compute Kanban container/card count:
+   *   N = ceil( D * L * (1 + a) / C )
+   *
+   * Supports either `demandPerHour` directly OR `shiftDemand` + `shiftHours > 0`,
+   * and either `safetyFactor` (decimal, e.g. 0.15) OR `safetyFactorPct` (e.g. 15).
+   *
+   * @param {Object} input
+   * @returns {Object}
+   */
+  function computeKanban(input) {
+    const k = input && typeof input === 'object' ? input : {};
+
+    const dph = parseFiniteNum(k.demandPerHour);
+    const shiftDemand = parseFiniteNum(k.shiftDemand);
+    const shiftHours = parseFiniteNum(k.shiftHours);
+
+    let D = null;
+    if (dph !== null) {
+      D = dph;
+    } else if (shiftDemand !== null && shiftHours !== null && shiftHours > 0) {
+      D = shiftDemand / shiftHours;
+    } else {
+      return { valid: false, cards: 0, rawCards: 0, demandPerHour: 0 };
+    }
+
+    const L = parseFiniteNum(k.leadTimeHours);
+    const C = parseFiniteNum(k.binSize);
+
+    const sf = parseFiniteNum(k.safetyFactor);
+    const sfPct = parseFiniteNum(k.safetyFactorPct);
+    let a = null;
+    if (sf !== null) {
+      a = sf;
+    } else if (sfPct !== null) {
+      a = sfPct / 100;
+    }
+
+    if (D < 0 || L === null || L < 0 || C === null || C <= 0 || a === null || a < 0) {
+      return {
+        valid: false,
+        cards: 0,
+        rawCards: 0,
+        demandPerHour: D >= 0 ? D : 0
+      };
+    }
+
+    const rawCards = (D * L * (1 + a)) / C;
+    // Guard against IEEE-754 float overshoot on exact integers while ensuring any
+    // strictly positive ratio (< 1e-9) still rounds up to at least 1 card.
+    const cards = rawCards <= 0 ? 0 : Math.max(1, Math.ceil(rawCards - 1e-9));
+
+    return {
+      valid: true,
+      demandPerHour: D,
+      leadTimeHours: L,
+      binSize: C,
+      safetyFactor: a,
+      rawCards: rawCards,
+      cards: cards
+    };
+  }
+
+  // ===========================================================================
+  // 4. LITTLE'S LAW ENGINE
+  // ===========================================================================
+
+  /**
+   * Solve or verify Little's Law: WIP = Throughput * LeadTime.
+   * Accepts any 2 finite non-negative inputs to solve for the 3rd, or all 3
+   * inputs to verify consistency (`solvedFor: 'verify'`).
+   *
+   * @param {Object} input
+   * @returns {Object}
+   */
+  function computeLittlesLaw(input) {
+    const l = input && typeof input === 'object' ? input : {};
+    const wip = parseFiniteNum(l.wip);
+    const throughput = parseFiniteNum(l.throughput);
+    const leadTime = parseFiniteNum(l.leadTime);
+
+    const count = (wip !== null ? 1 : 0) + (throughput !== null ? 1 : 0) + (leadTime !== null ? 1 : 0);
+
+    if (count < 2) {
+      return {
+        valid: false,
+        wip: wip !== null ? wip : 0,
+        throughput: throughput !== null ? throughput : 0,
+        leadTime: leadTime !== null ? leadTime : 0,
+        solvedFor: null
+      };
+    }
+
+    if (count === 3) {
+      const nonNeg = wip >= 0 && throughput >= 0 && leadTime >= 0;
+      const consistent = nonNeg && Math.abs(wip - throughput * leadTime) <= 1e-6 * Math.max(1, Math.abs(wip));
+      return {
+        valid: consistent,
+        wip: wip,
+        throughput: throughput,
+        leadTime: leadTime,
+        solvedFor: 'verify'
+      };
+    }
+
+    // Exactly 2 finite fields provided -> solve for the missing 1
+    if (leadTime === null) {
+      if (throughput <= 0 || wip < 0) {
+        return { valid: false, wip: wip, throughput: throughput, leadTime: 0, solvedFor: 'leadTime' };
+      }
+      return {
+        valid: true,
+        wip: wip,
+        throughput: throughput,
+        leadTime: wip / throughput,
+        solvedFor: 'leadTime'
+      };
+    }
+
+    if (wip === null) {
+      if (throughput < 0 || leadTime < 0) {
+        return { valid: false, wip: 0, throughput: throughput, leadTime: leadTime, solvedFor: 'wip' };
+      }
+      return {
+        valid: true,
+        wip: throughput * leadTime,
+        throughput: throughput,
+        leadTime: leadTime,
+        solvedFor: 'wip'
+      };
+    }
+
+    // throughput === null
+    if (leadTime <= 0 || wip < 0) {
+      return { valid: false, wip: wip, throughput: 0, leadTime: leadTime, solvedFor: 'throughput' };
+    }
+    return {
+      valid: true,
+      wip: wip,
+      throughput: wip / leadTime,
+      leadTime: leadTime,
+      solvedFor: 'throughput'
+    };
+  }
+
+  // ===========================================================================
+  // 5. BOTTLENECK, RPW LINE BALANCING, & TOC THROUGHPUT ACCOUNTING
+  // ===========================================================================
+
+  /**
+   * Compute station capacities, Takt time, line bottleneck, and shift shortfall.
+   *
+   * @param {Array<Object>} stations
+   * @param {number} plannedTime
+   * @param {number} demand
+   * @returns {Object}
+   */
+  function computeBottleneck(stations, plannedTime, demand) {
+    const list = Array.isArray(stations) ? stations : [];
+    const taktMin = demand > 0 ? plannedTime / demand : 0;
+    const rows = list.map(function (s) {
+      const capPerShift = s.cycleMin > 0 ? plannedTime / s.cycleMin : 0;
+      const utilPct = taktMin > 0 ? (s.cycleMin / taktMin) * 100 : 0;
+      return Object.assign({}, s, { capPerShift: capPerShift, utilPct: utilPct });
+    });
+
+    let bottleneck = rows[0] || { name: 'None', cycleMin: 0, capPerShift: 0, utilPct: 0 };
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].cycleMin > bottleneck.cycleMin) bottleneck = rows[i];
+    }
+
+    const lineCap = bottleneck.cycleMin > 0 ? plannedTime / bottleneck.cycleMin : 0;
+    const shortfall = Math.max(0, demand - lineCap);
+    return { taktMin: taktMin, rows: rows, bottleneck: bottleneck, lineCap: lineCap, shortfall: shortfall };
+  }
+
+  /**
+   * Helgeson-Birnie Ranked Positional Weight (RPW) assembly line balancing.
+   *
+   * @param {Array<Object>} tasks
+   * @param {number} taktSec
+   * @returns {Object}
+   */
+  function computeRPW(tasks, taktSec) {
+    const taskList = Array.isArray(tasks) ? tasks : [];
+    const taskMap = new Map();
+    taskList.forEach(function (t) {
+      const preds = (t.preds || []).filter(function (p) { return p && p !== t.id; });
+      taskMap.set(t.id, Object.assign({}, t, { preds: preds }));
+    });
+
+    const succMap = new Map();
+    taskList.forEach(function (t) { succMap.set(t.id, []); });
+    taskList.forEach(function (t) {
+      (t.preds || []).forEach(function (p) {
+        if (succMap.has(p)) succMap.get(p).push(t.id);
+      });
+    });
+
+    function getDescendants(id, visited) {
+      const seen = visited || new Set();
+      const succs = succMap.get(id) || [];
+      for (let i = 0; i < succs.length; i++) {
+        const s = succs[i];
+        if (!seen.has(s)) {
+          seen.add(s);
+          getDescendants(s, seen);
+        }
+      }
+      return seen;
+    }
+
+    const rpwList = taskList.map(function (t) {
+      const desc = getDescendants(t.id);
+      let weight = t.time;
+      desc.forEach(function (dId) {
+        const dt = taskMap.get(dId);
+        if (dt) weight += dt.time;
+      });
+      return Object.assign({}, t, { rpw: weight });
+    });
+
+    // Sort descending by RPW, tie-break by task time desc, then ID asc
+    const sorted = rpwList.slice().sort(function (a, b) {
+      return (b.rpw - a.rpw) || (b.time - a.time) || a.id.localeCompare(b.id);
+    });
+
+    const assigned = new Set();
+    const stations = [];
+    let safetyGuard = 0;
+
+    while (assigned.size < sorted.length && safetyGuard < 100) {
+      safetyGuard++;
+      const stTasks = [];
+      let stTime = 0;
+      let progress = true;
+      while (progress) {
+        progress = false;
+        for (let i = 0; i < sorted.length; i++) {
+          const t = sorted[i];
+          if (assigned.has(t.id)) continue;
+          const predsMet = (t.preds || []).every(function (p) {
+            return !taskMap.has(p) || assigned.has(p);
+          });
+          if (!predsMet) continue;
+          // Allow single task exceeding takt to occupy its own station
+          if (stTime + t.time <= taktSec || (stTasks.length === 0 && t.time > taktSec)) {
+            stTasks.push(t);
+            stTime += t.time;
+            assigned.add(t.id);
+            progress = true;
+            break; // restart from highest RPW
+          }
+        }
+      }
+      if (stTasks.length === 0) break;
+      stations.push({
+        index: stations.length + 1,
+        tasks: stTasks,
+        load: stTime,
+        idle: Math.max(0, taktSec - stTime),
+        overTakt: stTime > taktSec
+      });
+    }
+
+    const totalWork = taskList.reduce(function (acc, t) { return acc + t.time; }, 0);
+    const nMin = taktSec > 0 ? Math.ceil(totalWork / taktSec) : 0;
+    const nActual = stations.length;
+    const loads = stations.map(function (s) { return s.load; });
+    const cycleTime = Math.max.apply(null, [taktSec].concat(loads).concat([1]));
+    const efficiency = nActual > 0 ? totalWork / (nActual * cycleTime) : 0;
+    const balanceDelay = 1 - efficiency;
+    const maxLoad = Math.max.apply(null, loads.concat([0]));
+    const smoothnessIndex = Math.sqrt(
+      stations.reduce(function (acc, s) { return acc + Math.pow(maxLoad - s.load, 2); }, 0)
+    );
+
+    return {
+      rpwList: rpwList,
+      stations: stations,
+      totalWork: totalWork,
+      nMin: nMin,
+      nActual: nActual,
+      cycleTime: cycleTime,
+      efficiency: efficiency,
+      balanceDelay: balanceDelay,
+      smoothnessIndex: smoothnessIndex
+    };
+  }
+
+  /**
+   * Theory of Constraints (TOC) Throughput Accounting product mix optimizer.
+   *
+   * @param {Object} toc
+   * @returns {Object}
+   */
+  function computeTOC(toc) {
+    const data = toc && typeof toc === 'object' ? toc : {};
+    const products = Array.isArray(data.products) ? data.products : [];
+    const cap = Math.max(0, data.bottleneckCapMin || 0);
+    const oe = Math.max(0, data.operatingExpense || 0);
+
+    const enriched = products.map(function (p) {
+      const throughput = p.price - p.tvc;
+      const tPerMin = p.bnMin > 0 ? throughput / p.bnMin : 0;
+      return Object.assign({}, p, { throughput: throughput, tPerMin: tPerMin });
+    });
+
+    function allocate(list) {
+      let rem = cap;
+      let totalT = 0;
+      const plan = [];
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        const maxByCap = p.bnMin > 0 ? Math.floor(rem / p.bnMin) : 0;
+        const qty = Math.max(0, Math.min(p.demand, maxByCap));
+        const usedMin = qty * p.bnMin;
+        rem -= usedMin;
+        totalT += qty * p.throughput;
+        plan.push({
+          name: p.name,
+          qty: qty,
+          usedMin: usedMin,
+          tContribution: qty * p.throughput,
+          tPerMin: p.tPerMin,
+          unitT: p.throughput
+        });
+      }
+      return { plan: plan, totalT: totalT, netProfit: totalT - oe, unusedMin: rem };
+    }
+
+    const byTPerMin = enriched.slice().sort(function (a, b) { return b.tPerMin - a.tPerMin; });
+    const byUnitMargin = enriched.slice().sort(function (a, b) { return b.throughput - a.throughput; });
+
+    const optimal = allocate(byTPerMin);
+    const marginTrap = allocate(byUnitMargin);
+    const trapDiff = optimal.totalT - marginTrap.totalT;
+
+    return { enriched: enriched, optimal: optimal, marginTrap: marginTrap, trapDiff: trapDiff };
+  }
+
+  // ===========================================================================
+  // 6. RFC-4180 / HEADER-AWARE STATION CSV PARSER
+  // ===========================================================================
+
+  /**
+   * Parse RFC-4180 CSV text into trimmed rows, handling quoted fields with
+   * embedded commas/newlines and escaped `""` double quotes.
+   *
+   * @param {string} text
+   * @returns {Array<Array<string>>}
+   */
+  function parseCsvRows(text) {
+    const clean = text.replace(/^\uFEFF/, '');
+    const rows = [];
+    let currentRow = [];
+    let currentField = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (i + 1 < clean.length && clean[i + 1] === '"') {
+            currentField += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          currentField += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        currentRow.push(currentField.trim());
+        currentField = '';
+      } else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && i + 1 < clean.length && clean[i + 1] === '\n') {
+          i++;
+        }
+        currentRow.push(currentField.trim());
+        currentField = '';
+        if (currentRow.some(function (cell) { return cell !== ''; })) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+      } else {
+        currentField += ch;
+      }
+    }
+
+    currentRow.push(currentField.trim());
+    if (currentRow.some(function (cell) { return cell !== ''; })) {
+      rows.push(currentRow);
+    }
+
+    return rows;
+  }
+
+  /**
+   * Parse station CSV (supporting both 5-column and 6-column layouts and
+   * arbitrary column ordering via case-insensitive header matching).
+   *
+   * @param {string} text
+   * @returns {{ stations: Array<Object>, error: string|null }}
+   */
+  function parseStationCsv(text) {
+    if (typeof text !== 'string' || text.trim() === '') {
+      return { stations: [], error: 'CSV must include a header row and at least 1 station.' };
+    }
+
+    const rows = parseCsvRows(text);
+    if (rows.length < 2) {
+      return { stations: [], error: 'CSV must include a header row and at least 1 station.' };
+    }
+
+    const headers = rows[0].map(function (h) {
+      return h.trim().toLowerCase().replace(/\s+/g, '_');
+    });
+
+    function findHeaderIndex(candidates) {
+      for (let i = 0; i < headers.length; i++) {
+        if (candidates.indexOf(headers[i]) !== -1) return i;
+      }
+      return -1;
+    }
+
+    let idxStation = findHeaderIndex(['station', 'station_name', 'name']);
+    let idxCycle = findHeaderIndex(['cycle_time_min', 'cycle_min', 'cycle_time']);
+    let idxBreakdown = findHeaderIndex(['breakdown_min', 'breakdowns_min', 'breakdown']);
+    let idxChangeover = findHeaderIndex(['changeover_min', 'changeovers_min', 'changeover']);
+    let idxDefects = findHeaderIndex(['defects', 'defect_count']);
+    let idxReason = findHeaderIndex(['downtime_reason', 'reason']);
+
+    const headerMatched = idxStation !== -1 && idxCycle !== -1;
+    if (!headerMatched) {
+      // Positional fallback (0..4, optional 5) for legacy header aliases
+      idxStation = 0;
+      idxCycle = 1;
+      idxBreakdown = 2;
+      idxChangeover = 3;
+      idxDefects = 4;
+      idxReason = headers.length > 5 ? 5 : -1;
+    }
+
+    const stations = [];
+    for (let r = 1; r < rows.length; r++) {
+      const cols = rows[r];
+      if (!headerMatched && cols.length < 5) continue;
+      if (headerMatched && cols.length <= Math.max(idxStation, idxCycle)) continue;
+
+      const name = (cols[idxStation] || '').trim();
+      const ct = parseFiniteNum(cols[idxCycle]);
+      if (!name || ct === null || ct <= 0) continue;
+
+      const brk = idxBreakdown >= 0 && idxBreakdown < cols.length ? toNonNeg(cols[idxBreakdown]) : 0;
+      const chg = idxChangeover >= 0 && idxChangeover < cols.length ? toNonNeg(cols[idxChangeover]) : 0;
+      const defNum = idxDefects >= 0 && idxDefects < cols.length ? parseFiniteNum(cols[idxDefects]) : null;
+      const def = defNum !== null && defNum >= 0 ? Math.trunc(defNum) : 0;
+
+      const rawReason = idxReason >= 0 && idxReason < cols.length ? cols[idxReason].trim() : '';
+      const downtimeReason = (!rawReason || /^none$/i.test(rawReason) || /^n\/a$/i.test(rawReason))
+        ? 'None'
+        : rawReason;
+
+      stations.push({
+        name: name,
+        cycleMin: ct,
+        breakdownMin: brk,
+        changeoverMin: chg,
+        defects: def,
+        downtimeReason: downtimeReason
+      });
+    }
+
+    if (stations.length === 0) {
+      return { stations: [], error: 'No valid station rows found in CSV.' };
+    }
+
+    return { stations: stations, error: null };
+  }
+
+  // ===========================================================================
+  // PUBLIC EXPORT
+  // ===========================================================================
+  const api = {
+    parseFiniteNum: parseFiniteNum,
+    toNonNeg: toNonNeg,
+    hasOpt: hasOpt,
+    computeOEE: computeOEE,
+    computeDowntimePareto: computeDowntimePareto,
+    computeKanban: computeKanban,
+    computeLittlesLaw: computeLittlesLaw,
+    computeBottleneck: computeBottleneck,
+    computeRPW: computeRPW,
+    computeTOC: computeTOC,
+    parseStationCsv: parseStationCsv
+  };
+
+  if (globalScope && typeof globalScope === 'object') {
+    globalScope.LineDiagCalc = api;
+  }
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

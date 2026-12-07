@@ -1,7 +1,12 @@
-const CACHE_NAME = 'line-diagnostic-v1';
+const CACHE_NAME = 'line-diagnostic-v2';
 const ASSETS = [
   './',
   './index.html',
+  './tests.html',
+  './styles.css',
+  './js/calculations.js',
+  './js/app.js',
+  './vendor/chart.umd.min.js',
   './manifest.json',
   './icon.svg',
   './sample_data/automotive_5station_sample.csv'
@@ -22,7 +27,10 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') {
+    return;
+  }
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || fetch(event.request))
   );
 });
