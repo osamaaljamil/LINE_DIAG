@@ -1,0 +1,16 @@
+{
+  "name": "Line Diagnostic — Industrial Engineering v1",
+  "short_name": "Line Diagnostic",
+  "description": "Shop-floor triage, OEE loss tree, bottleneck finder, RPW line balancing, and TOC product mix with automated textbook benchmarks.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
