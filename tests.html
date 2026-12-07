@@ -458,6 +458,50 @@
           });
         })();
 
+        // 13. TOC Step 4 Benchmark (Fractional Allocation & Margin Trap)
+        (function () {
+          const res = Calc.computeTOC({
+            bottleneckCapMin: 2400,
+            operatingExpense: 0,
+            products: [
+              { name: 'A', price: 100, materialCost: 40, bnMin: 17, demandCap: 80 },
+              { name: 'B', price: 75, materialCost: 30, bnMin: 5, demandCap: 150 },
+              { name: 'C', price: 60, materialCost: 20, bnMin: 8, demandCap: 100 }
+            ]
+          });
+          const byName = new Map(res.enriched.map(function (p) { return [p.name, p]; }));
+          const optMap = new Map(res.optimal.plan.map(function (p) { return [p.name, p.qty]; }));
+          const trapMap = new Map(res.marginTrap.plan.map(function (p) { return [p.name, p.qty]; }));
+          const pA = byName.get('A') || { tPerMin: 0, tRank: 0 };
+          const pB = byName.get('B') || { tPerMin: 0, tRank: 0 };
+          const pC = byName.get('C') || { tPerMin: 0, tRank: 0 };
+
+          const pass =
+            Math.abs(pA.tPerMin - (60 / 17)) < 1e-6 &&
+            Math.abs(pB.tPerMin - 9.0) < 1e-6 &&
+            Math.abs(pC.tPerMin - 5.0) < 1e-6 &&
+            pA.tRank === 3 &&
+            res.topMarginProduct && res.topMarginProduct.name === 'A' &&
+            Math.abs((optMap.get('B') || 0) - 150) < 1e-6 &&
+            Math.abs((optMap.get('C') || 0) - 100) < 1e-6 &&
+            Math.abs((optMap.get('A') || 0) - 50) < 1e-6 &&
+            Math.abs(res.optimal.totalT - 13750) < 1e-6 &&
+            Math.abs((trapMap.get('A') || 0) - 80) < 1e-6 &&
+            Math.abs((trapMap.get('B') || 0) - 150) < 1e-6 &&
+            Math.abs((trapMap.get('C') || 0) - 36.25) < 1e-6 &&
+            Math.abs(res.marginTrap.totalT - 13000) < 1e-6 &&
+            res.plansDiffer === true;
+
+          cases.push({
+            id: 'toc-step4-benchmark',
+            title: 'TOC Step 4 Benchmark (Fractional Units: A 100/40/17m, B 75/30/5m, C 60/20/8m)',
+            pass: pass,
+            expected: 'T/min: A=3.53(#3 last), B=9.0, C=5.0 | TOC: B=150, C=100, A=50 ($13,750) | Margin: A=80, B=150, C=36.25 ($13,000)',
+            actual: `T/min: A=${pA.tPerMin.toFixed(2)}(#${pA.tRank}), B=${pB.tPerMin.toFixed(1)}, C=${pC.tPerMin.toFixed(1)} | TOC: ${res.optimal.plan.map(function (p) { return p.name + '=' + Number(p.qty.toFixed(2)); }).join(', ')} ($${res.optimal.totalT}) | Margin: ${res.marginTrap.plan.map(function (p) { return p.name + '=' + Number(p.qty.toFixed(2)); }).join(', ')} ($${res.marginTrap.totalT})`,
+            trace: `Highest-margin product ${res.topMarginProduct ? res.topMarginProduct.name : 'n/a'} ranks #${pA.tRank} in T/min | Trap Penalty = $${res.trapDiff}`
+          });
+        })();
+
         // Render Summary & Cards
         const passed = cases.filter(function (c) { return c.pass; }).length;
         const failed = cases.length - passed;

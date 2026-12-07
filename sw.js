@@ -1,4 +1,4 @@
-const CACHE_NAME = 'line-diagnostic-v4';
+const CACHE_NAME = 'line-diagnostic-v5';
 const ASSETS = [
   './',
   './index.html',

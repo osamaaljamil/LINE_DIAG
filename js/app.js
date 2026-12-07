@@ -109,6 +109,18 @@
           { name: 'Product B', price: 90, tvc: 40, demand: 120, bnMin: 10 },
           { name: 'Product C', price: 105, tvc: 45, demand: 100, bnMin: 15 }
         ]
+      },
+      kanban: {
+        shiftDemand: 480,
+        shiftHours: 8,
+        leadTimeHours: 4,
+        binSize: 30,
+        safetyFactorPct: 15
+      },
+      littlesLaw: {
+        throughput: 60,
+        wipBefore: 600,
+        wipAfter: 240
       }
     };
   }
@@ -155,6 +167,16 @@
     }
     if (typeof parsed.rpwTaktSec !== 'number') {
       parsed.rpwTaktSec = def.rpwTaktSec;
+    }
+    if (!parsed.kanban || typeof parsed.kanban !== 'object') {
+      parsed.kanban = def.kanban;
+    } else {
+      parsed.kanban = Object.assign({}, def.kanban, parsed.kanban);
+    }
+    if (!parsed.littlesLaw || typeof parsed.littlesLaw !== 'object') {
+      parsed.littlesLaw = def.littlesLaw;
+    } else {
+      parsed.littlesLaw = Object.assign({}, def.littlesLaw, parsed.littlesLaw);
     }
 
     return parsed;
@@ -249,7 +271,7 @@
         'Are task times uneven across workstations relative to Takt Time?'
       ],
       targetTab: 'bottleneck',
-      routeNote: 'Inspect station utilization vs. Takt in Bottleneck Finder, then rebalance workload in Line Balancing (RPW). (Kanban pull sizing & VSM are scheduled for v2.)'
+      routeNote: 'Inspect station utilization vs. Takt in Bottleneck Finder, rebalance workload in Line Balancing (RPW), and bound WIP via Kanban Sizing and Little\'s Law.'
     },
     {
       id: 'stops',
@@ -365,6 +387,8 @@
   let chartBn = null;
   let chartRpw = null;
   let chartToc = null;
+  let chartKb = null;
+  let chartLl = null;
 
   function destroyChart(ch) {
     if (ch) ch.destroy();
@@ -407,6 +431,9 @@
     });
     const rpwRes = Calc.computeRPW(state.rpwTasks, state.rpwTaktSec);
     const tocRes = Calc.computeTOC(state.toc);
+    const kbRes = Calc.computeKanban(state.kanban);
+    const llBefore = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipBefore });
+    const llAfter = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipAfter });
 
     // 1. Top KPI Strip
     document.getElementById('kpi-oee').textContent = (oeeRes.OEE * 100).toFixed(1) + '%';
@@ -421,9 +448,9 @@
     document.getElementById('kpi-eff-sub').textContent =
       `${rpwRes.nActual} stations · Delay ${(rpwRes.balanceDelay * 100).toFixed(1)}%`;
 
-    document.getElementById('kpi-toc').textContent = '+$' + tocRes.trapDiff.toLocaleString() + '/wk';
+    document.getElementById('kpi-toc').textContent = '+$' + Number(tocRes.trapDiff.toFixed(2)).toLocaleString() + '/wk';
     document.getElementById('kpi-toc-sub').textContent =
-      `Optimal T = $${tocRes.optimal.totalT.toLocaleString()}/wk`;
+      `Optimal T = $${Number(tocRes.optimal.totalT.toFixed(2)).toLocaleString()}/wk`;
 
     // 2. Tabs & Print
     renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes);
@@ -431,6 +458,8 @@
     renderBottleneck(bnRes);
     renderRPW(rpwRes);
     renderTOC(tocRes);
+    renderKanban(kbRes);
+    renderLittlesLaw(llBefore, llAfter);
     renderDataTab();
     runValidationSuite();
     renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes);
@@ -483,7 +512,7 @@
         title: `TOC Margin Trap Detected (+$${tocRes.trapDiff.toLocaleString()}/wk Recoverable)`,
         evidence: `Ranking by Throughput/Bottleneck-Min yields $${tocRes.optimal.totalT.toLocaleString()}/wk (Net $${tocRes.optimal.netProfit.toLocaleString()}/wk) vs. Unit-Margin ranking at $${tocRes.marginTrap.totalT.toLocaleString()}/wk (Net $${tocRes.marginTrap.netProfit.toLocaleString()}/wk).`,
         whatsHappening: 'Prioritizing the highest unit-margin product consumes disproportionate bottleneck minutes per dollar earned.',
-        doNext: `Schedule production in descending T/BN-Min order: ${tocRes.optimal.plan.filter(function (p) { return p.qty > 0; }).map(function (p) { return p.name + ' (' + p.qty + 'u)'; }).join(' → ')}.`,
+        doNext: `Schedule production in descending T/BN-Min order: ${tocRes.optimal.plan.filter(function (p) { return p.qty > 0; }).map(function (p) { return p.name + ' (' + Number(p.qty.toFixed(2)) + 'u)'; }).join(' → ')}.`,
         doNot: 'Do not allocate scarce bottleneck capacity by traditional gross margin per unit.',
         gain: `+$${tocRes.trapDiff.toLocaleString()}/week pure throughput gain with zero CapEx.`
       });
@@ -1212,79 +1241,126 @@
   // TAB 5: TOC PRODUCT MIX (SKILL 21)
   // ===========================================================================
 
+  function formatQty(val) {
+    return String(Number(Number(val || 0).toFixed(2)));
+  }
+
+  function formatMoney(val) {
+    const rounded = Number(Number(val || 0).toFixed(2));
+    return rounded.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  }
+
   function renderTOC(tocRes) {
     setInputValueSafe('toc-cap', state.toc.bottleneckCapMin);
     setInputValueSafe('toc-oe', state.toc.operatingExpense);
 
     const tbody = document.getElementById('toc-products-tbody');
-    tbody.innerHTML = state.toc.products.map(function (p, idx) {
-      return `
-        <tr>
-          <td class="font-semibold text-slate-900">${escapeHtml(p.name)}</td>
-          <td><input type="number" min="1" value="${p.price}" data-toc-i="${idx}" data-toc-f="price" class="toc-inp input-sm w-14" /></td>
-          <td><input type="number" min="0" value="${p.tvc}" data-toc-i="${idx}" data-toc-f="tvc" class="toc-inp input-sm w-14" /></td>
-          <td><input type="number" min="0" value="${p.demand}" data-toc-i="${idx}" data-toc-f="demand" class="toc-inp input-sm w-14" /></td>
-          <td><input type="number" min="0.5" step="0.5" value="${p.bnMin}" data-toc-i="${idx}" data-toc-f="bnMin" class="toc-inp input-sm w-14" /></td>
-        </tr>
-      `;
-    }).join('');
+    const editingInTable = document.activeElement && tbody.contains(document.activeElement);
+    const existingRows = tbody.querySelectorAll('tr[data-toc-row]');
 
-    tbody.querySelectorAll('.toc-inp').forEach(function (inp) {
-      inp.addEventListener('change', function () {
-        const i = Number(inp.dataset.tocI);
-        const f = inp.dataset.tocF;
-        const v = Calc.parseFiniteNum(inp.value);
-        if (v !== null && v >= 0) {
-          state.toc.products[i][f] = v;
-          renderAll();
-        }
+    if (editingInTable && existingRows.length === state.toc.products.length) {
+      tocRes.enriched.forEach(function (p, idx) {
+        existingRows[idx].querySelector('.toc-row-tpm').textContent = '$' + p.tPerMin.toFixed(2);
       });
-    });
+    } else {
+      tbody.innerHTML = tocRes.enriched.map(function (p, idx) {
+        return `
+          <tr data-toc-row="${idx}">
+            <td><input type="text" value="${escapeHtml(p.name)}" data-toc-i="${idx}" aria-label="Product ${idx + 1} name" class="toc-name-inp input-sm w-24 font-sans font-semibold" /></td>
+            <td><input type="number" min="0" step="1" value="${p.price}" data-toc-i="${idx}" data-toc-f="price" aria-label="Product ${idx + 1} price" class="toc-inp input-sm w-14" /></td>
+            <td><input type="number" min="0" step="1" value="${p.tvc}" data-toc-i="${idx}" data-toc-f="tvc" aria-label="Product ${idx + 1} material cost" class="toc-inp input-sm w-14" /></td>
+            <td><input type="number" min="0.1" step="0.5" value="${p.bnMin}" data-toc-i="${idx}" data-toc-f="bnMin" aria-label="Product ${idx + 1} bottleneck minutes" class="toc-inp input-sm w-14" /></td>
+            <td><input type="number" min="0" step="1" value="${p.demand}" data-toc-i="${idx}" data-toc-f="demand" aria-label="Product ${idx + 1} demand cap" class="toc-inp input-sm w-14" /></td>
+            <td class="toc-row-tpm font-mono text-emerald-700 tabular-nums font-semibold">$${p.tPerMin.toFixed(2)}</td>
+            <td style="text-align:right;"><button type="button" data-toc-del="${idx}" class="rpw-del-btn" title="Remove product">×</button></td>
+          </tr>
+        `;
+      }).join('');
 
-    document.getElementById('toc-opt-t').textContent = '$' + tocRes.optimal.totalT.toLocaleString() + '/wk';
+      tbody.querySelectorAll('.toc-name-inp').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          const i = Number(inp.dataset.tocI);
+          const nextName = inp.value.trim();
+          state.toc.products[i].name = nextName || ('Product ' + (i + 1));
+          renderAll();
+        });
+      });
+
+      tbody.querySelectorAll('.toc-inp').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          const i = Number(inp.dataset.tocI);
+          const f = inp.dataset.tocF;
+          const v = Calc.parseFiniteNum(inp.value);
+          if (v !== null && (f === 'bnMin' ? v > 0 : v >= 0)) {
+            state.toc.products[i][f] = v;
+            renderAll();
+          }
+        });
+      });
+
+      tbody.querySelectorAll('[data-toc-del]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (state.toc.products.length <= 1) {
+            showToast('Keep at least 1 product.');
+            return;
+          }
+          const i = Number(btn.dataset.tocDel);
+          state.toc.products.splice(i, 1);
+          renderAll();
+        });
+      });
+    }
+
+    document.getElementById('toc-opt-t').textContent = '$' + formatMoney(tocRes.optimal.totalT) + '/wk';
     document.getElementById('toc-opt-profit').textContent =
-      `Net Profit (T − OE): ${tocRes.optimal.netProfit >= 0 ? '+' : '-'}$${Math.abs(tocRes.optimal.netProfit).toLocaleString()}/wk`;
+      `Net Profit (T − OE): ${tocRes.optimal.netProfit >= 0 ? '+' : '-'}$${formatMoney(Math.abs(tocRes.optimal.netProfit))}/wk`;
     document.getElementById('toc-opt-plan').textContent =
-      'Build: ' + tocRes.optimal.plan.map(function (p) { return p.name + ' = ' + p.qty; }).join(' · ');
+      'Build: ' + tocRes.optimal.plan.map(function (p) { return p.name + ' = ' + formatQty(p.qty); }).join(' · ');
 
-    document.getElementById('toc-trap-t').textContent = '$' + tocRes.marginTrap.totalT.toLocaleString() + '/wk';
+    document.getElementById('toc-trap-t').textContent = '$' + formatMoney(tocRes.marginTrap.totalT) + '/wk';
     document.getElementById('toc-trap-profit').textContent =
-      `Net Profit (T − OE): ${tocRes.marginTrap.netProfit >= 0 ? '+' : '-'}$${Math.abs(tocRes.marginTrap.netProfit).toLocaleString()}/wk`;
+      `Net Profit (T − OE): ${tocRes.marginTrap.netProfit >= 0 ? '+' : '-'}$${formatMoney(Math.abs(tocRes.marginTrap.netProfit))}/wk`;
     document.getElementById('toc-trap-plan').textContent =
-      'Build: ' + tocRes.marginTrap.plan.map(function (p) { return p.name + ' = ' + p.qty; }).join(' · ');
+      'Build: ' + tocRes.marginTrap.plan.map(function (p) { return p.name + ' = ' + formatQty(p.qty); }).join(' · ');
 
     const alertEl = document.getElementById('toc-trap-alert');
-    if (tocRes.trapDiff > 0) {
+    if (tocRes.plansDiffer) {
+      const topM = tocRes.topMarginProduct;
+      const rankNote = topM && topM.tRank > 1
+        ? ` Highest-margin product ${escapeHtml(topM.name)} ($${formatMoney(topM.throughput)}/u) ranks #${topM.tRank}${topM.tRank === tocRes.enriched.length ? ' (last)' : ''} in throughput per bottleneck minute ($${topM.tPerMin.toFixed(2)}/min).`
+        : '';
       const flipNote = (tocRes.marginTrap.netProfit < 0 && tocRes.optimal.netProfit > 0)
         ? ' — flipping the plant from profitable to a net loss!'
         : '.';
-      alertEl.innerHTML = `<strong>Margin Trap Proven:</strong> Traditional unit-margin ranking loses <strong>$${tocRes.trapDiff.toLocaleString()}/wk</strong> compared to TOC ranking${flipNote}`;
+      alertEl.className = 'mt-4 subbox-rose text-xs text-rose-950';
+      alertEl.innerHTML = `<strong>Margin Trap Detected:</strong> Ranking by unit margin leaves <strong>$${formatMoney(tocRes.trapDiff)}/wk</strong> on the table compared to TOC ranking${flipNote}${rankNote}`;
     } else {
+      alertEl.className = 'mt-4 subbox-emerald text-xs text-emerald-950';
       alertEl.innerHTML = '<strong>No Margin Trap:</strong> Under current numbers, unit-margin ranking matches TOC ranking.';
     }
 
     document.getElementById('toc-math-panel').textContent = [].concat(
       tocRes.enriched.map(function (p) {
-        return `${p.name.padEnd(10)} | T = $${p.price} − $${p.tvc} = $${p.throughput}/u | T/BN-Min = $${p.throughput} / ${p.bnMin}m = $${p.tPerMin.toFixed(2)}/min`;
+        return `${p.name.padEnd(10)} | T = $${formatMoney(p.price)} − $${formatMoney(p.tvc)} = $${formatMoney(p.throughput)}/u | T/BN-Min = $${formatMoney(p.throughput)} / ${p.bnMin}m = $${p.tPerMin.toFixed(2)}/min (TOC Rank #${p.tRank})`;
       }),
       [
         '',
-        `TOC Optimal Allocation (${state.toc.bottleneckCapMin} min cap):`
+        `TOC Optimal Plan (${state.toc.bottleneckCapMin} min cap):`
       ],
       tocRes.optimal.plan.map(function (p) {
-        return `  • ${p.name}: ${p.qty} units × ${p.usedMin / (p.qty || 1) || 0}m = ${p.usedMin}m → T = $${p.tContribution.toLocaleString()}`;
+        return `  • ${p.name}: ${formatQty(p.qty)} units × ${p.bnMin}m = ${formatQty(p.usedMin)}m → T = $${formatMoney(p.tContribution)}`;
       }),
       [
-        `  Total TOC Throughput = $${tocRes.optimal.totalT.toLocaleString()} | Net Profit = $${tocRes.optimal.totalT.toLocaleString()} − $${state.toc.operatingExpense.toLocaleString()} = $${tocRes.optimal.netProfit.toLocaleString()}`,
+        `  Total TOC Throughput = $${formatMoney(tocRes.optimal.totalT)} | Net Profit = $${formatMoney(tocRes.optimal.totalT)} − $${formatMoney(state.toc.operatingExpense)} = $${formatMoney(tocRes.optimal.netProfit)}`,
         '',
-        'Margin-Trap Allocation (Unit Margin order):'
+        'Unit-Margin Plan (Margin-Trap Order):'
       ],
       tocRes.marginTrap.plan.map(function (p) {
-        return `  • ${p.name}: ${p.qty} units → ${p.usedMin}m → T = $${p.tContribution.toLocaleString()}`;
+        return `  • ${p.name}: ${formatQty(p.qty)} units × ${p.bnMin}m = ${formatQty(p.usedMin)}m → T = $${formatMoney(p.tContribution)}`;
       }),
       [
-        `  Total Trap Throughput = $${tocRes.marginTrap.totalT.toLocaleString()} | Net Profit = $${tocRes.marginTrap.netProfit.toLocaleString()}`,
-        `  Margin Trap Penalty   = $${tocRes.trapDiff.toLocaleString()}/wk`
+        `  Total Margin-Plan Throughput = $${formatMoney(tocRes.marginTrap.totalT)} | Net Profit = $${formatMoney(tocRes.marginTrap.netProfit)}`,
+        `  Margin Trap Penalty          = $${formatMoney(tocRes.trapDiff)}/wk`
       ]
     ).join('\n');
 
@@ -1316,6 +1392,142 @@
         scales: {
           y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: '$/Unit' } },
           y1: { type: 'linear', position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: '$/BN Min' } }
+        }
+      }
+    });
+  }
+
+  // ===========================================================================
+  // TAB 6: KANBAN SIZING
+  // ===========================================================================
+
+  function renderKanban(kbRes) {
+    setInputValueSafe('kb-shift-demand', state.kanban.shiftDemand);
+    setInputValueSafe('kb-shift-hours', state.kanban.shiftHours);
+    setInputValueSafe('kb-lead-time', state.kanban.leadTimeHours);
+    setInputValueSafe('kb-bin-size', state.kanban.binSize);
+    setInputValueSafe('kb-safety-pct', state.kanban.safetyFactorPct);
+
+    const dph = kbRes.demandPerHour || 0;
+    const baseDemand = dph * state.kanban.leadTimeHours;
+    const safetyUnits = baseDemand * (state.kanban.safetyFactorPct / 100);
+    const maxWip = kbRes.cards * state.kanban.binSize;
+
+    document.getElementById('kb-derived-rate').textContent =
+      `${state.kanban.shiftDemand} units / ${state.kanban.shiftHours} h = ${dph.toFixed(2)} units/h`;
+
+    document.getElementById('kb-val-cards').textContent = `${kbRes.cards} cards`;
+    document.getElementById('kb-val-dph').textContent = `${dph.toFixed(1)} u/h`;
+    document.getElementById('kb-val-raw').textContent = kbRes.rawCards.toFixed(2);
+    document.getElementById('kb-val-max-wip').textContent = `${maxWip} units`;
+
+    document.getElementById('kb-math-panel').textContent = [
+      `Hourly Demand (D)  = Shift Demand / Shift Length = ${state.kanban.shiftDemand} / ${state.kanban.shiftHours} = ${dph.toFixed(2)} units/h`,
+      `Safety Factor (a)  = ${state.kanban.safetyFactorPct}% = ${(state.kanban.safetyFactorPct / 100).toFixed(2)}`,
+      `Lead-Time Demand   = D × L = ${dph.toFixed(2)} × ${state.kanban.leadTimeHours} = ${baseDemand.toFixed(2)} units`,
+      `With Safety Buffer = D × L × (1 + a) = ${baseDemand.toFixed(2)} × ${(1 + state.kanban.safetyFactorPct / 100).toFixed(2)} = ${(baseDemand + safetyUnits).toFixed(2)} units`,
+      `Raw Kanban Cards   = (D × L × (1 + a)) / C = ${(baseDemand + safetyUnits).toFixed(2)} / ${state.kanban.binSize} = ${kbRes.rawCards.toFixed(2)}`,
+      `Kanban Cards (N)   = ceil(${kbRes.rawCards.toFixed(2)}) = ${kbRes.cards} cards`,
+      `Max Loop WIP       = N × C = ${kbRes.cards} × ${state.kanban.binSize} = ${maxWip} units`
+    ].join('\n');
+
+    destroyChart(chartKb);
+    chartKb = new Chart(document.getElementById('chart-kb'), {
+      type: 'bar',
+      data: {
+        labels: ['Lead-Time Demand (D×L)', 'Safety Buffer (D×L×a)', 'Authorized WIP (N×C)'],
+        datasets: [{
+          label: 'Units',
+          data: [Number(baseDemand.toFixed(2)), Number(safetyUnits.toFixed(2)), maxWip],
+          backgroundColor: ['#0f172a', '#f59e0b', '#10b981'],
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, title: { display: true, text: 'Units' } } }
+      }
+    });
+  }
+
+  // ===========================================================================
+  // TAB 7: LITTLE'S LAW (BEFORE / AFTER WIP COMPARISON)
+  // ===========================================================================
+
+  function renderLittlesLaw(beforeRes, afterRes) {
+    setInputValueSafe('ll-throughput', state.littlesLaw.throughput);
+    setInputValueSafe('ll-wip-before', state.littlesLaw.wipBefore);
+    setInputValueSafe('ll-wip-after', state.littlesLaw.wipAfter);
+
+    const bLt = beforeRes.valid ? beforeRes.leadTime : 0;
+    const aLt = afterRes.valid ? afterRes.leadTime : 0;
+    const deltaWip = state.littlesLaw.wipAfter - state.littlesLaw.wipBefore;
+    const deltaLt = aLt - bLt;
+    const pctChange = bLt > 0 ? (deltaLt / bLt) * 100 : 0;
+
+    document.getElementById('ll-val-before-lt').textContent = `${bLt.toFixed(2)} h`;
+    document.getElementById('ll-val-before-wip').textContent = `WIP: ${state.littlesLaw.wipBefore} units`;
+    document.getElementById('ll-val-after-lt').textContent = `${aLt.toFixed(2)} h`;
+    document.getElementById('ll-val-after-wip').textContent = `WIP: ${state.littlesLaw.wipAfter} units`;
+
+    const deltaLtEl = document.getElementById('ll-val-delta-lt');
+    deltaLtEl.textContent = `${deltaLt > 0 ? '+' : ''}${deltaLt.toFixed(2)} h`;
+    deltaLtEl.className = 'kpi-value-sm tabular-nums ' + (deltaLt <= 0 ? 'text-emerald-700' : 'text-rose-700');
+    document.getElementById('ll-val-delta-pct').textContent =
+      `${pctChange <= 0 ? Math.abs(pctChange).toFixed(1) + '% faster' : '+' + pctChange.toFixed(1) + '% slower'}`;
+    document.getElementById('ll-val-delta-wip').textContent =
+      `${deltaWip > 0 ? '+' : ''}${deltaWip} units`;
+
+    const noteEl = document.getElementById('ll-summary-note');
+    if (deltaWip < 0) {
+      noteEl.className = 'mt-4 subbox-emerald text-xs text-emerald-950';
+      noteEl.innerHTML = `<strong>WIP Reduction Impact:</strong> Cutting WIP by <strong>${Math.abs(deltaWip)} units</strong> at ${state.littlesLaw.throughput} units/h shortens lead time from <strong>${bLt.toFixed(2)} h</strong> to <strong>${aLt.toFixed(2)} h</strong> (${Math.abs(pctChange).toFixed(1)}% reduction).`;
+    } else if (deltaWip > 0) {
+      noteEl.className = 'mt-4 subbox-rose text-xs text-rose-950';
+      noteEl.innerHTML = `<strong>WIP Increase Impact:</strong> Adding <strong>+${deltaWip} units</strong> of WIP lengthens lead time from ${bLt.toFixed(2)} h to ${aLt.toFixed(2)} h.`;
+    } else {
+      noteEl.className = 'mt-4 subbox-slate text-xs text-slate-700';
+      noteEl.innerHTML = `<strong>No WIP Change:</strong> Before and After WIP are both ${state.littlesLaw.wipBefore} units (${bLt.toFixed(2)} h lead time).`;
+    }
+
+    document.getElementById('ll-math-panel').textContent = [
+      `Formula        : Lead Time (L) = WIP / Throughput (TH)`,
+      `Throughput (TH): ${state.littlesLaw.throughput} units/h`,
+      `Before         : L_before = ${state.littlesLaw.wipBefore} / ${state.littlesLaw.throughput} = ${bLt.toFixed(2)} h`,
+      `After          : L_after  = ${state.littlesLaw.wipAfter} / ${state.littlesLaw.throughput} = ${aLt.toFixed(2)} h`,
+      `Comparison     : ΔWIP = ${state.littlesLaw.wipAfter} − ${state.littlesLaw.wipBefore} = ${deltaWip} units | ΔL = ${aLt.toFixed(2)} − ${bLt.toFixed(2)} = ${deltaLt.toFixed(2)} h (${pctChange.toFixed(1)}%)`
+    ].join('\n');
+
+    destroyChart(chartLl);
+    chartLl = new Chart(document.getElementById('chart-ll'), {
+      type: 'bar',
+      data: {
+        labels: ['Before WIP', 'After WIP'],
+        datasets: [
+          {
+            label: 'Lead Time (h)',
+            data: [Number(bLt.toFixed(2)), Number(aLt.toFixed(2))],
+            backgroundColor: '#2563eb',
+            borderRadius: 6,
+            yAxisID: 'y'
+          },
+          {
+            label: 'WIP (units)',
+            data: [state.littlesLaw.wipBefore, state.littlesLaw.wipAfter],
+            backgroundColor: '#0f172a',
+            borderRadius: 6,
+            yAxisID: 'y1'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: 'Lead Time (hours)' } },
+          y1: { type: 'linear', position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'WIP (units)' } }
         }
       }
     });
@@ -1648,7 +1860,7 @@
     showToast('Added task ' + newId + '.');
   });
 
-  // TOC cap & OE
+  // TOC cap, OE, & add product
   document.getElementById('toc-cap').addEventListener('input', function (e) {
     const v = Calc.parseFiniteNum(e.target.value);
     if (v !== null && v > 0) {
@@ -1663,6 +1875,57 @@
       state.toc.operatingExpense = v;
       renderAll();
     }
+  });
+
+  document.getElementById('btn-toc-add').addEventListener('click', function () {
+    const nextNum = state.toc.products.length + 1;
+    state.toc.products.push({
+      name: 'Product ' + String.fromCharCode(64 + Math.min(26, nextNum)),
+      price: 80,
+      tvc: 30,
+      demand: 100,
+      bnMin: 10
+    });
+    renderAll();
+    showToast('Added product to TOC mix.');
+  });
+
+  // Kanban sizing inputs
+  const kanbanFieldMap = {
+    'kb-shift-demand': { key: 'shiftDemand', min: 0, strictPositive: false },
+    'kb-shift-hours': { key: 'shiftHours', min: 0, strictPositive: true },
+    'kb-lead-time': { key: 'leadTimeHours', min: 0, strictPositive: false },
+    'kb-bin-size': { key: 'binSize', min: 0, strictPositive: true },
+    'kb-safety-pct': { key: 'safetyFactorPct', min: 0, strictPositive: false }
+  };
+  Object.entries(kanbanFieldMap).forEach(function (entry) {
+    const id = entry[0];
+    const cfg = entry[1];
+    document.getElementById(id).addEventListener('input', function (e) {
+      const v = Calc.parseFiniteNum(e.target.value);
+      if (v !== null && (cfg.strictPositive ? v > cfg.min : v >= cfg.min)) {
+        state.kanban[cfg.key] = v;
+        renderAll();
+      }
+    });
+  });
+
+  // Little's Law before/after inputs
+  const littlesFieldMap = {
+    'll-throughput': { key: 'throughput', strictPositive: true },
+    'll-wip-before': { key: 'wipBefore', strictPositive: false },
+    'll-wip-after': { key: 'wipAfter', strictPositive: false }
+  };
+  Object.entries(littlesFieldMap).forEach(function (entry) {
+    const id = entry[0];
+    const cfg = entry[1];
+    document.getElementById(id).addEventListener('input', function (e) {
+      const v = Calc.parseFiniteNum(e.target.value);
+      if (v !== null && (cfg.strictPositive ? v > 0 : v >= 0)) {
+        state.littlesLaw[cfg.key] = v;
+        renderAll();
+      }
+    });
   });
 
   // CSV & Buttons

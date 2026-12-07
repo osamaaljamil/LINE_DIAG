@@ -900,19 +900,42 @@
   /**
    * Theory of Constraints (TOC) Throughput Accounting product mix optimizer.
    *
+   * Supports `tvc` or `materialCost`/`material`, `demand` or `demandCap`, and
+   * `bnMin` or `bottleneckMin`. Allows fractional unit allocation up to demand
+   * caps so remaining bottleneck minutes are fully utilized.
+   *
    * @param {Object} toc
    * @returns {Object}
    */
   function computeTOC(toc) {
     const data = toc && typeof toc === 'object' ? toc : {};
     const products = Array.isArray(data.products) ? data.products : [];
-    const cap = Math.max(0, data.bottleneckCapMin || 0);
-    const oe = Math.max(0, data.operatingExpense || 0);
+    const capVal = parseFiniteNum(data.bottleneckCapMin);
+    const oeVal = parseFiniteNum(data.operatingExpense);
+    const cap = capVal !== null && capVal > 0 ? capVal : 0;
+    const oe = oeVal !== null && oeVal >= 0 ? oeVal : 0;
 
-    const enriched = products.map(function (p) {
-      const throughput = p.price - p.tvc;
-      const tPerMin = p.bnMin > 0 ? throughput / p.bnMin : 0;
-      return Object.assign({}, p, { throughput: throughput, tPerMin: tPerMin });
+    const enriched = products.map(function (p, idx) {
+      const prod = p && typeof p === 'object' ? p : {};
+      const name = (prod.name && String(prod.name).trim()) || ('Product ' + (idx + 1));
+      const price = toNonNeg(prod.price);
+      const tvcRaw = prod.tvc !== undefined ? prod.tvc : (prod.materialCost !== undefined ? prod.materialCost : prod.material);
+      const tvc = toNonNeg(tvcRaw);
+      const demandRaw = prod.demand !== undefined ? prod.demand : prod.demandCap;
+      const demand = toNonNeg(demandRaw);
+      const bnRaw = prod.bnMin !== undefined ? prod.bnMin : prod.bottleneckMin;
+      const bnMin = toNonNeg(bnRaw);
+      const throughput = price - tvc;
+      const tPerMin = bnMin > 0 ? throughput / bnMin : 0;
+      return {
+        name: name,
+        price: price,
+        tvc: tvc,
+        demand: demand,
+        bnMin: bnMin,
+        throughput: throughput,
+        tPerMin: tPerMin
+      };
     });
 
     function allocate(list) {
@@ -921,31 +944,57 @@
       const plan = [];
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
-        const maxByCap = p.bnMin > 0 ? Math.floor(rem / p.bnMin) : 0;
+        const maxByCap = p.bnMin > 0 ? rem / p.bnMin : 0;
         const qty = Math.max(0, Math.min(p.demand, maxByCap));
         const usedMin = qty * p.bnMin;
-        rem -= usedMin;
-        totalT += qty * p.throughput;
+        rem = Math.max(0, rem - usedMin);
+        if (rem < 1e-9) rem = 0;
+        const contrib = qty * p.throughput;
+        totalT += contrib;
         plan.push({
           name: p.name,
           qty: qty,
           usedMin: usedMin,
-          tContribution: qty * p.throughput,
+          tContribution: contrib,
           tPerMin: p.tPerMin,
-          unitT: p.throughput
+          unitT: p.throughput,
+          bnMin: p.bnMin
         });
       }
       return { plan: plan, totalT: totalT, netProfit: totalT - oe, unusedMin: rem };
     }
 
-    const byTPerMin = enriched.slice().sort(function (a, b) { return b.tPerMin - a.tPerMin; });
-    const byUnitMargin = enriched.slice().sort(function (a, b) { return b.throughput - a.throughput; });
+    const byTPerMin = enriched.slice().sort(function (a, b) {
+      return (b.tPerMin - a.tPerMin) || (b.throughput - a.throughput) || a.name.localeCompare(b.name);
+    });
+    const byUnitMargin = enriched.slice().sort(function (a, b) {
+      return (b.throughput - a.throughput) || (b.tPerMin - a.tPerMin) || a.name.localeCompare(b.name);
+    });
+
+    const tRankMap = new Map(byTPerMin.map(function (p, i) { return [p.name, i + 1]; }));
+    const mRankMap = new Map(byUnitMargin.map(function (p, i) { return [p.name, i + 1]; }));
+    enriched.forEach(function (p) {
+      p.tRank = tRankMap.get(p.name) || 0;
+      p.marginRank = mRankMap.get(p.name) || 0;
+    });
 
     const optimal = allocate(byTPerMin);
     const marginTrap = allocate(byUnitMargin);
     const trapDiff = optimal.totalT - marginTrap.totalT;
 
-    return { enriched: enriched, optimal: optimal, marginTrap: marginTrap, trapDiff: trapDiff };
+    const optQtyMap = new Map(optimal.plan.map(function (item) { return [item.name, item.qty]; }));
+    const plansDiffer = Math.abs(trapDiff) > 1e-6 || marginTrap.plan.some(function (item) {
+      return Math.abs((optQtyMap.get(item.name) || 0) - item.qty) > 1e-6;
+    });
+
+    return {
+      enriched: enriched,
+      optimal: optimal,
+      marginTrap: marginTrap,
+      trapDiff: trapDiff,
+      plansDiffer: plansDiffer,
+      topMarginProduct: byUnitMargin[0] || null
+    };
   }
 
   // ===========================================================================
