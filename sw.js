@@ -1,10 +1,11 @@
-const CACHE_NAME = 'line-diagnostic-v5';
+const CACHE_NAME = 'line-diagnostic-v6';
 const ASSETS = [
   './',
   './index.html',
   './tests.html',
   './styles.css',
   './js/calculations.js',
+  './js/rules.js',
   './js/app.js',
   './vendor/chart.umd.min.js',
   './manifest.json',

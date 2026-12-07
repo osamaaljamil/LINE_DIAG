@@ -49,6 +49,7 @@
   </main>
 
   <script src="./js/calculations.js"></script>
+  <script src="./js/rules.js"></script>
   <script>
     (function () {
       'use strict';
@@ -64,6 +65,7 @@
 
       function runAllTests() {
         const Calc = window.LineDiagCalc;
+        const Rules = window.LineDiagRules;
         const cases = [];
 
         // 1. OEE Benchmark (Skill 24)
@@ -499,6 +501,121 @@
             expected: 'T/min: A=3.53(#3 last), B=9.0, C=5.0 | TOC: B=150, C=100, A=50 ($13,750) | Margin: A=80, B=150, C=36.25 ($13,000)',
             actual: `T/min: A=${pA.tPerMin.toFixed(2)}(#${pA.tRank}), B=${pB.tPerMin.toFixed(1)}, C=${pC.tPerMin.toFixed(1)} | TOC: ${res.optimal.plan.map(function (p) { return p.name + '=' + Number(p.qty.toFixed(2)); }).join(', ')} ($${res.optimal.totalT}) | Margin: ${res.marginTrap.plan.map(function (p) { return p.name + '=' + Number(p.qty.toFixed(2)); }).join(', ')} ($${res.marginTrap.totalT})`,
             trace: `Highest-margin product ${res.topMarginProduct ? res.topMarginProduct.name : 'n/a'} ranks #${pA.tRank} in T/min | Trap Penalty = $${res.trapDiff}`
+          });
+        })();
+
+        // 14. Diagnosis Top-Ranked Finding Rule Benchmark (Step 5)
+        (function () {
+          const sampleStations = [
+            { name: 'S1 Stamping Press', cycleSec: 69, breakdownMin: 18, changeoverMin: 15, defects: 3 },
+            { name: 'S2 CNC Drilling', cycleSec: 93, breakdownMin: 22, changeoverMin: 10, defects: 5 },
+            { name: 'S3 Robotic Weld', cycleSec: 72, breakdownMin: 5, changeoverMin: 0, defects: 2 },
+            { name: 'S4 Deburr & Wash', cycleSec: 57, breakdownMin: 0, changeoverMin: 0, defects: 1 },
+            { name: 'S5 Final QC & Pack', cycleSec: 66, breakdownMin: 0, changeoverMin: 0, defects: 3 }
+          ];
+          const rpwSample = Calc.computeRPW([
+            { id: 'A', time: 10, preds: [] },
+            { id: 'B', time: 20, preds: ['A'] },
+            { id: 'C', time: 15, preds: ['A'] },
+            { id: 'D', time: 25, preds: ['B', 'C'] },
+            { id: 'E', time: 10, preds: ['D'] },
+            { id: 'F', time: 5, preds: ['E'] }
+          ], 40);
+          const tocSample = Calc.computeTOC({
+            bottleneckCapMin: 2400,
+            operatingExpense: 0,
+            products: [
+              { name: 'A', price: 100, materialCost: 40, bnMin: 17, demandCap: 80 },
+              { name: 'B', price: 75, materialCost: 30, bnMin: 5, demandCap: 150 },
+              { name: 'C', price: 60, materialCost: 20, bnMin: 8, demandCap: 100 }
+            ]
+          });
+
+          // Scenario A: Bottleneck Constraint Overload -> bottleneck-overload must rank #1
+          const oeeA = { shiftMin: 480, plannedStopMin: 30, breakdownMin: 45, changeoverMin: 25, idealCycleMin: 1.2, totalUnits: 260, defects: 14 };
+          const resA = Rules.generateDiagnosisFindings({
+            oeeInput: oeeA,
+            oeeRes: Calc.computeOEE(oeeA),
+            bnRes: Calc.computeBottleneck({ availableTimeSec: 27000, demand: 320, stations: sampleStations }),
+            rpwRes: rpwSample,
+            tocRes: tocSample,
+            shiftDemand: 320,
+            rpwTaktSec: 40
+          });
+
+          // Scenario B: Severe Breakdowns (no bottleneck overload) -> oee-availability must rank #1
+          const oeeB = { shiftMin: 480, plannedStopMin: 30, breakdownMin: 150, changeoverMin: 0, idealCycleMin: 1.2, totalUnits: 235, defects: 4 };
+          const resB = Rules.generateDiagnosisFindings({
+            oeeInput: oeeB,
+            oeeRes: Calc.computeOEE(oeeB),
+            bnRes: Calc.computeBottleneck({ availableTimeSec: 27000, demand: 200, stations: sampleStations }),
+            rpwRes: rpwSample,
+            tocRes: tocSample,
+            shiftDemand: 200,
+            rpwTaktSec: 40
+          });
+
+          // Scenario C: High Scrap / Quality Crisis (no bottleneck overload) -> oee-quality must rank #1
+          const oeeC = { shiftMin: 480, plannedStopMin: 30, breakdownMin: 5, changeoverMin: 5, idealCycleMin: 1.2, totalUnits: 340, defects: 90 };
+          const resC = Rules.generateDiagnosisFindings({
+            oeeInput: oeeC,
+            oeeRes: Calc.computeOEE(oeeC),
+            bnRes: Calc.computeBottleneck({ availableTimeSec: 27000, demand: 200, stations: sampleStations }),
+            rpwRes: rpwSample,
+            tocRes: tocSample,
+            shiftDemand: 200,
+            rpwTaktSec: 40
+          });
+
+          const fieldsValid = resA.length > 0 && resA.every(function (f) {
+            return f.evidence && f.whatsHappening && f.doNext && f.doNot && f.gain && f.gain.indexOf('units/shift') !== -1;
+          });
+          const pass =
+            fieldsValid &&
+            resA[0] && resA[0].id === 'bottleneck-overload' && resA[0].severity === 'CRITICAL' &&
+            Math.abs(resA[0].estimatedGainUnits - 30) < 1e-6 &&
+            resB[0] && resB[0].id === 'oee-availability' && resB[0].severity === 'CRITICAL' &&
+            resC[0] && resC[0].id === 'oee-quality' && resC[0].severity === 'CRITICAL';
+
+          cases.push({
+            id: 'diagnosis-top-ranking',
+            title: 'Rule-Based Diagnosis Ranking (Bottleneck #1, Breakdowns #1, Quality #1)',
+            pass: pass,
+            expected: 'Top findings: A=bottleneck-overload (+30 u/shift), B=oee-availability (CRITICAL), C=oee-quality (CRITICAL), all with units/shift gain',
+            actual: `A[0]=${resA[0] ? resA[0].id + ' (+' + resA[0].estimatedGainUnits.toFixed(1) + ')' : 'none'}, B[0]=${resB[0] ? resB[0].id : 'none'}, C[0]=${resC[0] ? resC[0].id : 'none'}`,
+            trace: `A findings (${resA.length}): ${resA.map(function (f) { return f.id + '[' + f.severity + ']'; }).join(' > ')}`
+          });
+        })();
+
+        // 15. Triage Decision Tree Routing & Prefills (Step 5)
+        (function () {
+          const ctx = {
+            state: { bnAvailableSec: 27000, shiftDemand: 320, rpwTaktSec: 42, toc: { bottleneckCapMin: 2400 } },
+            oeeRes: { plannedTime: 450 },
+            bnRes: { taktSec: 84.375, shiftCapacity: 290 }
+          };
+          const rOutBn = Rules.resolveTriageRoute('output', { 0: 'yes', 1: 'no', 2: 'no' }, ctx);
+          const rWipKb = Rules.resolveTriageRoute('wip', { 0: 'no', 1: 'yes', 2: 'no' }, ctx);
+          const rWipLl = Rules.resolveTriageRoute('wip', { 0: 'yes', 1: 'no', 2: 'no' }, ctx);
+          const rWipRpw = Rules.resolveTriageRoute('wip', { 0: 'no', 1: 'no', 2: 'yes' }, ctx);
+          const rStops = Rules.resolveTriageRoute('stops', { 0: 'yes', 1: 'yes', 2: 'yes' }, ctx);
+          const rChg = Rules.resolveTriageRoute('changeover', { 0: 'yes', 1: 'yes', 2: 'yes' }, ctx);
+
+          const pass =
+            rOutBn && rOutBn.targetTab === 'bottleneck' && rOutBn.prefills.bnAvailableSec === 27000 &&
+            rWipKb && rWipKb.targetTab === 'kanban' && rWipKb.prefills.kanban.shiftDemand === 320 &&
+            rWipLl && rWipLl.targetTab === 'littles-law' && rWipLl.prefills.littlesLaw.throughput > 0 &&
+            rWipRpw && rWipRpw.targetTab === 'balancing' && rWipRpw.prefills.rpwTaktSec === 84 &&
+            rStops && rStops.targetTab === 'oee' &&
+            rChg && rChg.targetTab === 'toc';
+
+          cases.push({
+            id: 'triage-routing-rules',
+            title: 'Symptom Triage Decision Tree & Prefills (All Modules)',
+            pass: pass,
+            expected: 'output->bottleneck, wip->kanban / littles-law / balancing, stops->oee, changeover->toc with prefills',
+            actual: `out=${rOutBn ? rOutBn.targetTab : 'n/a'}, wipKb=${rWipKb ? rWipKb.targetTab : 'n/a'}, wipLl=${rWipLl ? rWipLl.targetTab : 'n/a'}, wipRpw=${rWipRpw ? rWipRpw.targetTab : 'n/a'}, stops=${rStops ? rStops.targetTab : 'n/a'}, chg=${rChg ? rChg.targetTab : 'n/a'}`,
+            trace: `Prefills verified: bnSec=${rOutBn ? rOutBn.prefills.bnAvailableSec : 0}, kbDem=${rWipKb ? rWipKb.prefills.kanban.shiftDemand : 0}, llTH=${rWipLl ? rWipLl.prefills.littlesLaw.throughput : 0}, rpwTakt=${rWipRpw ? rWipRpw.prefills.rpwTaktSec : 0}`
           });
         })();
 

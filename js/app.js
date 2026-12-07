@@ -9,8 +9,9 @@
   'use strict';
 
   const Calc = window.LineDiagCalc;
-  if (!Calc) {
-    throw new Error('LineDiagCalc module failed to load before js/app.js');
+  const Rules = window.LineDiagRules;
+  if (!Calc || !Rules) {
+    throw new Error('LineDiagCalc or LineDiagRules failed to load before js/app.js');
   }
 
   const STORAGE_KEY = 'line_diagnostic_v1_state';
@@ -247,76 +248,51 @@
   }
 
   // ===========================================================================
-  // SYMPTOM TRIAGE DATA & RENDERING
+  // SYMPTOM TRIAGE RENDERING (POWERED BY js/rules.js)
   // ===========================================================================
 
-  const TRIAGE_BRANCHES = [
-    {
-      id: 'output',
-      title: 'Output below shift target',
-      path: 'Output below target → OEE → Bottleneck',
-      questions: [
-        'Is the line stopping unexpectedly or running slower than ideal cycle time?',
-        'Does one station consistently have WIP piling up right in front of it?'
-      ],
-      targetTab: 'oee',
-      routeNote: 'Start in OEE Loss Tree to isolate whether Availability, Performance, or Quality is driving the gap, then verify the constraint in Bottleneck Finder.'
-    },
-    {
-      id: 'wip',
-      title: 'Long lead time or high WIP piles',
-      path: 'High WIP → Bottleneck → RPW Balancing',
-      questions: [
-        'Are upstream stations running faster than the constraint station?',
-        'Are task times uneven across workstations relative to Takt Time?'
-      ],
-      targetTab: 'bottleneck',
-      routeNote: 'Inspect station utilization vs. Takt in Bottleneck Finder, rebalance workload in Line Balancing (RPW), and bound WIP via Kanban Sizing and Little\'s Law.'
-    },
-    {
-      id: 'stops',
-      title: 'Frequent machine stops / breakdowns',
-      path: 'Frequent stops → OEE Availability → Downtime Pareto',
-      questions: [
-        'Are unplanned breakdowns concentrated on one or two bottleneck stations?',
-        'Is Availability below 85% while Performance and Quality are relatively healthy?'
-      ],
-      targetTab: 'oee',
-      routeNote: 'Open OEE Loss Tree and check the Downtime Pareto chart to quantify recoverable good units per shift.'
-    },
-    {
-      id: 'scrap',
-      title: 'High scrap or rework rate',
-      path: 'Scrap/rework → OEE Quality → Station Defects',
-      questions: [
-        'Are defects occurring downstream of the bottleneck (wasting scarce bottleneck minutes)?',
-        'Is Quality below 95% or concentrated at a single operation?'
-      ],
-      targetTab: 'oee',
-      routeNote: 'Review Quality loss in OEE Loss Tree and station defect counts in Data & CSV. For root-cause isolation, pair with Quality Toolkit (SPC / Gage R&R).'
-    },
-    {
-      id: 'changeover',
-      title: 'Long setup / changeover times',
-      path: 'Long changeovers → OEE Availability → TOC Mix',
-      questions: [
-        'Are changeovers consuming more than 10% of Planned Production Time?',
-        'Are you switching frequently to produce high-margin, slow-bottleneck SKUs?'
-      ],
-      targetTab: 'toc',
-      routeNote: 'Check changeover loss in OEE Loss Tree and verify SKU priority in TOC Mix so you are not wasting bottleneck setups on low T/min products. (Full SMED audit is in v2.)'
-    }
-  ];
-
   let activeTriageId = null;
+  let triageAnswers = {};
+
+  function applyTriagePrefills(prefills) {
+    if (!prefills || typeof prefills !== 'object') return;
+    if (typeof prefills.bnAvailableSec === 'number' && prefills.bnAvailableSec > 0) {
+      state.bnAvailableSec = prefills.bnAvailableSec;
+    }
+    if (typeof prefills.shiftDemand === 'number' && prefills.shiftDemand > 0) {
+      state.shiftDemand = prefills.shiftDemand;
+    }
+    if (typeof prefills.rpwTaktSec === 'number' && prefills.rpwTaktSec > 0) {
+      state.rpwTaktSec = prefills.rpwTaktSec;
+    }
+    if (prefills.kanban && typeof prefills.kanban === 'object') {
+      state.kanban = Object.assign({}, state.kanban, prefills.kanban);
+    }
+    if (prefills.littlesLaw && typeof prefills.littlesLaw === 'object') {
+      state.littlesLaw = Object.assign({}, state.littlesLaw, prefills.littlesLaw);
+    }
+  }
+
+  function getTriageContext() {
+    const oeeRes = Calc.computeOEE(state.oee);
+    const bnRes = Calc.computeBottleneck({
+      availableTimeSec: state.bnAvailableSec,
+      demand: state.shiftDemand,
+      stations: state.stations
+    });
+    return { oeeRes: oeeRes, bnRes: bnRes, state: state };
+  }
 
   function renderTriage() {
     const container = document.getElementById('triage-symptoms');
-    container.innerHTML = TRIAGE_BRANCHES.map(function (b) {
+    container.innerHTML = Rules.TRIAGE_BRANCHES.map(function (b) {
       const isSel = activeTriageId === b.id;
       return `
         <button type="button" data-triage="${escapeHtml(b.id)}" class="triage-choice ${isSel ? 'selected' : ''}">
-          <span class="text-xs font-semibold">${escapeHtml(b.title)}</span>
+          <div>
+            <div class="text-xs font-semibold">${escapeHtml(b.title)}</div>
+            <div class="text-10 ${isSel ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(b.shortHint || '')}</div>
+          </div>
           <span class="font-mono text-10 ${isSel ? 'text-slate-300' : 'text-slate-400'}">→</span>
         </button>
       `;
@@ -325,55 +301,75 @@
     container.querySelectorAll('.triage-choice').forEach(function (btn) {
       btn.addEventListener('click', function () {
         activeTriageId = btn.dataset.triage;
+        triageAnswers = {};
         renderTriage();
         renderTriageQuestions();
       });
     });
   }
 
+  function updateTriageRecommendation(branch) {
+    const routeCard = document.getElementById('triage-route-card');
+    const answeredCount = Object.keys(triageAnswers).length;
+    if (answeredCount < 1) {
+      routeCard.classList.add('hidden');
+      return;
+    }
+    const route = Rules.resolveTriageRoute(branch.id, triageAnswers, getTriageContext());
+    if (!route) {
+      routeCard.classList.add('hidden');
+      return;
+    }
+    document.getElementById('triage-method-path').textContent = route.pathLabel;
+    document.getElementById('triage-method-name').textContent = route.methodName;
+    document.getElementById('triage-route-text').textContent = route.why;
+    document.getElementById('triage-prefill-note').textContent = route.prefillSummary || '';
+    routeCard.classList.remove('hidden');
+
+    document.getElementById('triage-go-btn').onclick = function () {
+      applyTriagePrefills(route.prefills);
+      renderAll();
+      switchTab(route.targetTab);
+      showToast('Opened ' + route.methodName + '.');
+    };
+  }
+
   function renderTriageQuestions() {
     const box = document.getElementById('triage-questions-box');
-    const branch = TRIAGE_BRANCHES.find(function (b) { return b.id === activeTriageId; });
+    const branch = Rules.TRIAGE_BRANCHES.find(function (b) { return b.id === activeTriageId; });
     if (!branch) {
       box.classList.add('hidden');
       return;
     }
     box.classList.remove('hidden');
     document.getElementById('triage-selected-title').textContent = branch.title;
-    document.getElementById('triage-method-path').textContent = branch.path;
+    document.getElementById('triage-method-path').textContent = 'Answer 2–3 quick checks';
 
     const qList = document.getElementById('triage-questions-list');
     qList.innerHTML = branch.questions.map(function (q, idx) {
+      const prev = triageAnswers[idx];
       return `
         <div class="triage-question-row">
           <span class="text-xs text-slate-700">${idx + 1}. ${escapeHtml(q)}</span>
           <div class="flex shrink-0 gap-2">
-            <button type="button" data-q="${idx}" data-ans="yes" class="triage-ans">Yes</button>
-            <button type="button" data-q="${idx}" data-ans="no" class="triage-ans">No</button>
+            <button type="button" data-q="${idx}" data-ans="yes" class="triage-ans ${prev === 'yes' ? 'selected' : ''}">Yes</button>
+            <button type="button" data-q="${idx}" data-ans="no" class="triage-ans ${prev === 'no' ? 'selected' : ''}">No</button>
           </div>
         </div>
       `;
     }).join('');
 
-    const routeCard = document.getElementById('triage-route-card');
-    routeCard.classList.add('hidden');
-    const answered = new Set();
+    updateTriageRecommendation(branch);
 
     qList.querySelectorAll('.triage-ans').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const qIdx = btn.dataset.q;
+        triageAnswers[qIdx] = btn.dataset.ans;
         qList.querySelectorAll('.triage-ans[data-q="' + qIdx + '"]').forEach(function (b) {
           b.classList.remove('selected');
         });
         btn.classList.add('selected');
-        answered.add(qIdx);
-        if (answered.size >= 1) {
-          document.getElementById('triage-route-text').textContent = branch.routeNote;
-          routeCard.classList.remove('hidden');
-          document.getElementById('triage-go-btn').onclick = function () {
-            switchTab(branch.targetTab);
-          };
-        }
+        updateTriageRecommendation(branch);
       });
     });
   }
@@ -468,76 +464,26 @@
   }
 
   function renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes) {
-    const findings = [];
-
-    if (bnRes.bottleneck.cycleSec > bnRes.taktSec) {
-      findings.push({
-        severity: 'CRITICAL',
-        badgeClass: 'badge-critical',
-        title: `Constraint Overload at ${bnRes.bottleneck.name}`,
-        evidence: `Cycle time ${bnRes.bottleneck.cycleSec.toFixed(1)} s (${bnRes.bottleneck.cycleMin.toFixed(2)} min) exceeds Takt ${bnRes.taktSec.toFixed(1)} s (${bnRes.bottleneck.utilPct.toFixed(1)}% load). Max shift output is ${bnRes.shiftCapacity} units vs. ${state.shiftDemand} demand.`,
-        whatsHappening: 'This station paces the entire line. Every second lost here permanently reduces shift throughput.',
-        doNext: `Exploit ${bnRes.bottleneck.name} first: cut its ${bnRes.bottleneck.breakdownMin || 0} min breakdowns and offload non-value elements to under-utilized stations.`,
-        doNot: 'Do not speed up upstream non-bottleneck stations—that will only inflate WIP piles without adding a single finished unit.',
-        gain: `Up to +${Math.ceil(bnRes.shortfall)} units/shift once cycle time matches Takt.`
-      });
-    }
-
-    const biggestLoss = Math.max(
-      state.oee.breakdownMin,
-      state.oee.changeoverMin,
-      oeeRes.speedLossMin,
-      oeeRes.qualityLossMin
-    );
-    const lossLabel = biggestLoss === oeeRes.speedLossMin ? 'Performance / Speed Loss'
-      : biggestLoss === state.oee.breakdownMin ? 'Unplanned Breakdowns'
-      : biggestLoss === state.oee.changeoverMin ? 'Setup / Changeover Loss'
-      : 'Quality / Defect Loss';
-
-    findings.push({
-      severity: oeeRes.OEE < 0.70 ? 'HIGH' : 'MODERATE',
-      badgeClass: oeeRes.OEE < 0.70 ? 'badge-high-amber' : 'badge-moderate',
-      title: `OEE at ${(oeeRes.OEE * 100).toFixed(1)}% — Dominant Drag: ${lossLabel}`,
-      evidence: `A = ${(oeeRes.A * 100).toFixed(1)}%, P = ${(oeeRes.P * 100).toFixed(1)}%, Q = ${(oeeRes.Q * 100).toFixed(1)}%. Breakdowns: ${state.oee.breakdownMin}m, Changeovers: ${state.oee.changeoverMin}m, Speed loss: ${oeeRes.speedLossMin.toFixed(1)}m.`,
-      whatsHappening: `Out of ${oeeRes.plannedTime} planned minutes, only ${oeeRes.fullyProdTime.toFixed(1)} minutes produced sellable parts at ideal speed.`,
-      doNext: `Halve unplanned breakdowns (${state.oee.breakdownMin}m → ${(state.oee.breakdownMin / 2).toFixed(1)}m) via targeted PM on the top Pareto station.`,
-      doNot: 'Do not chase world-class 85% OEE on non-constraint stations before stabilizing the constraint.',
-      gain: `+${oeeRes.extraGoodUnits.toFixed(1)} sellable units/shift from halving breakdowns alone.`
-    });
-
-    if (tocRes.trapDiff > 0) {
-      findings.push({
-        severity: 'HIGH',
-        badgeClass: 'badge-high-emerald',
-        title: `TOC Margin Trap Detected (+$${tocRes.trapDiff.toLocaleString()}/wk Recoverable)`,
-        evidence: `Ranking by Throughput/Bottleneck-Min yields $${tocRes.optimal.totalT.toLocaleString()}/wk (Net $${tocRes.optimal.netProfit.toLocaleString()}/wk) vs. Unit-Margin ranking at $${tocRes.marginTrap.totalT.toLocaleString()}/wk (Net $${tocRes.marginTrap.netProfit.toLocaleString()}/wk).`,
-        whatsHappening: 'Prioritizing the highest unit-margin product consumes disproportionate bottleneck minutes per dollar earned.',
-        doNext: `Schedule production in descending T/BN-Min order: ${tocRes.optimal.plan.filter(function (p) { return p.qty > 0; }).map(function (p) { return p.name + ' (' + Number(p.qty.toFixed(2)) + 'u)'; }).join(' → ')}.`,
-        doNot: 'Do not allocate scarce bottleneck capacity by traditional gross margin per unit.',
-        gain: `+$${tocRes.trapDiff.toLocaleString()}/week pure throughput gain with zero CapEx.`
-      });
-    }
-
-    findings.push({
-      severity: rpwRes.balanceDelay > 0.15 ? 'MODERATE' : 'HEALTHY',
-      badgeClass: rpwRes.balanceDelay > 0.15 ? 'badge-high-amber' : 'badge-healthy',
-      title: `Assembly Line Balance: ${(rpwRes.efficiency * 100).toFixed(1)}% Efficiency (${rpwRes.nActual} Stations)`,
-      evidence: `Total work content ${rpwRes.totalWork}s at ${state.rpwTaktSec}s Takt (Theoretical Min = ${rpwRes.nMin}, Actual = ${rpwRes.nActual}, Balance Delay = ${(rpwRes.balanceDelay * 100).toFixed(1)}%).`,
-      whatsHappening: rpwRes.nActual > rpwRes.nMin
-        ? `Precedence constraints require ${rpwRes.nActual - rpwRes.nMin} extra station(s) above theoretical minimum.`
-        : 'Line achieves theoretical minimum workstation count under Ranked Positional Weight.',
-      doNext: 'Review high-idle stations for task splitting or utility-worker sharing if Takt tightens.',
-      doNot: 'Do not ignore precedence constraints just to hit 100% paper efficiency.',
-      gain: `Smoothness Index = ${rpwRes.smoothnessIndex.toFixed(1)}s.`
+    const findings = Rules.generateDiagnosisFindings({
+      oeeInput: state.oee,
+      oeeRes: oeeRes,
+      bnRes: bnRes,
+      rpwRes: rpwRes,
+      tocRes: tocRes,
+      shiftDemand: state.shiftDemand,
+      rpwTaktSec: state.rpwTaktSec
     });
 
     const listEl = document.getElementById('diagnosis-list');
     listEl.innerHTML = findings.map(function (f, i) {
       return `
-        <article class="finding-card">
+        <article class="finding-card" data-finding-id="${escapeHtml(f.id)}">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-xs font-bold text-slate-900">${i + 1}. ${escapeHtml(f.title)}</h3>
-            <span class="badge ${f.badgeClass}">${escapeHtml(f.severity)}</span>
+            <div class="flex items-center gap-2">
+              <span class="badge ${f.badgeClass}">${escapeHtml(f.severity)}</span>
+              <button type="button" data-diag-tab="${escapeHtml(f.targetTab)}" class="link-blue no-print">Open Module →</button>
+            </div>
           </div>
           <p class="mt-1-5 font-mono text-11 text-slate-600">${escapeHtml(f.evidence)}</p>
           <div class="mt-2-5 grid grid-cols-1 sm-grid-cols-2 gap-2 text-xs">
@@ -554,13 +500,19 @@
               <p class="mt-0-5 text-slate-700">${escapeHtml(f.doNot)}</p>
             </div>
             <div class="finding-cell-gain">
-              <div class="text-10 font-bold uppercase text-emerald-900">Estimated Gain</div>
+              <div class="text-10 font-bold uppercase text-emerald-900">Estimated Gain (units/shift)</div>
               <p class="mt-0-5 font-semibold text-emerald-950">${escapeHtml(f.gain)}</p>
             </div>
           </div>
         </article>
       `;
     }).join('');
+
+    listEl.querySelectorAll('[data-diag-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchTab(btn.dataset.diagTab);
+      });
+    });
   }
 
   // ===========================================================================

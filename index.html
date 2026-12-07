@@ -107,8 +107,10 @@
               </div>
               <div id="triage-questions-list" class="mt-3 space-y-3"></div>
               <div id="triage-route-card" class="mt-4 hidden subbox-blue">
-                <div class="text-11 font-bold uppercase tracking-wider text-blue-800">Recommended Route</div>
+                <div class="text-11 font-bold uppercase tracking-wider text-blue-800">Recommended Method &amp; Why</div>
+                <div id="triage-method-name" class="mt-0-5 text-xs font-bold text-slate-900"></div>
                 <p id="triage-route-text" class="mt-1 text-xs text-slate-800"></p>
+                <p id="triage-prefill-note" class="mt-1 font-mono text-11 text-blue-800"></p>
                 <button id="triage-go-btn" type="button" class="btn btn-blue btn-sm mt-2-5">
                   <span>Open Target Module</span>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
@@ -774,6 +776,7 @@
 
   <script src="./vendor/chart.umd.min.js"></script>
   <script src="./js/calculations.js"></script>
+  <script src="./js/rules.js"></script>
   <script src="./js/app.js"></script>
 </body>
 </html>
