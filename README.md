@@ -34,10 +34,3 @@ To regenerate the 5-station automotive sample dataset (`sample_data/automotive_5
 python generate_dataset.py
 ```
 
-## Deploy to GitHub Pages
-```bash
-git remote add origin https://github.com/<your-username>/line-diagnostic.git
-git branch -M main
-git push -u origin main
-```
-Then open **Settings → Pages → Build and deployment → Source: Deploy from a branch (`main` / `/ (root)`)**.
