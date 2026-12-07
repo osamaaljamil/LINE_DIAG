@@ -370,6 +370,30 @@
     if (ch) ch.destroy();
   }
 
+  function createHorizontalRulePlugin(pluginId, targetValue, strokeColor) {
+    return {
+      id: pluginId,
+      afterDatasetsDraw: function (chart) {
+        if (!(targetValue > 0)) return;
+        const yScale = chart.scales && chart.scales.y;
+        const area = chart.chartArea;
+        if (!yScale || !area) return;
+        const yPx = yScale.getPixelForValue(targetValue);
+        if (yPx < area.top - 2 || yPx > area.bottom + 2) return;
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = strokeColor || '#2563eb';
+        ctx.moveTo(area.left, yPx);
+        ctx.lineTo(area.right, yPx);
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+  }
+
   // ===========================================================================
   // MASTER RENDER PIPELINE
   // ===========================================================================
@@ -894,27 +918,7 @@
     document.getElementById('bn-math-panel').textContent = mathLines.join('\n');
 
     // 4. Bar Chart with Bottleneck Highlight & Horizontal Takt Line
-    const bnTaktRulePlugin = {
-      id: 'bnTaktRule',
-      afterDatasetsDraw: function (chart) {
-        if (!(bnRes.taktSec > 0)) return;
-        const yScale = chart.scales && chart.scales.y;
-        const area = chart.chartArea;
-        if (!yScale || !area) return;
-        const yPx = yScale.getPixelForValue(bnRes.taktSec);
-        if (yPx < area.top - 2 || yPx > area.bottom + 2) return;
-        const ctx = chart.ctx;
-        ctx.save();
-        ctx.beginPath();
-        ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = '#2563eb';
-        ctx.moveTo(area.left, yPx);
-        ctx.lineTo(area.right, yPx);
-        ctx.stroke();
-        ctx.restore();
-      }
-    };
+    const bnTaktRulePlugin = createHorizontalRulePlugin('bnTaktRule', bnRes.taktSec, '#2563eb');
 
     const yMax = Math.max(bnRes.taktSec, bnRes.bottleneck.cycleSec, 1);
 
@@ -990,69 +994,135 @@
     document.getElementById('rpw-val-n').textContent = `${rpwRes.nActual} / ${rpwRes.nMin}`;
     document.getElementById('rpw-val-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
     document.getElementById('rpw-val-delay').textContent = (rpwRes.balanceDelay * 100).toFixed(1) + '%';
-    document.getElementById('rpw-val-si').textContent = rpwRes.smoothnessIndex.toFixed(1) + 's';
+    document.getElementById('rpw-val-si').textContent = rpwRes.smoothnessIndex.toFixed(2);
+
+    // Clear warning if any single task exceeds Takt or precedence has a cycle
+    const warnEl = document.getElementById('rpw-warning-banner');
+    const warnMsgs = [];
+    if (rpwRes.hasOverTaktTasks) {
+      const list = rpwRes.overTaktTasks.map(function (t) {
+        return `${t.id} (${t.time}s)`;
+      }).join(', ');
+      warnMsgs.push(
+        `<strong>Warning — Task Exceeds Takt (${state.rpwTaktSec}s):</strong> ${escapeHtml(list)} ` +
+        `is longer than Takt time. Split work elements or run parallel stations to meet customer demand.`
+      );
+    }
+    if (rpwRes.hasCycleError) {
+      const cycList = rpwRes.unassignedTasks.map(function (t) { return t.id; }).join(', ');
+      warnMsgs.push(
+        `<strong>Precedence Cycle Warning:</strong> Could not assign ${escapeHtml(cycList)} due to circular predecessors.`
+      );
+    }
+    if (warnMsgs.length > 0) {
+      warnEl.innerHTML = warnMsgs.join('<br />');
+      warnEl.classList.remove('hidden');
+    } else {
+      warnEl.innerHTML = '';
+      warnEl.classList.add('hidden');
+    }
 
     const rpwMap = new Map(rpwRes.rpwList.map(function (t) { return [t.id, t.rpw]; }));
     const tbody = document.getElementById('rpw-tasks-tbody');
-    tbody.innerHTML = state.rpwTasks.map(function (t, idx) {
-      return `
-        <tr>
-          <td class="font-mono font-bold text-slate-900">${escapeHtml(t.id)}</td>
-          <td>
-            <input type="number" min="1" step="1" value="${t.time}" data-rpw-idx="${idx}" class="rpw-time-inp input-sm w-14" />
-          </td>
-          <td>
-            <input type="text" value="${escapeHtml((t.preds || []).join(','))}" data-rpw-idx="${idx}" placeholder="none" class="rpw-pred-inp input-sm w-24" />
-          </td>
-          <td class="font-mono text-slate-600 tabular-nums">${rpwMap.get(t.id) || t.time}</td>
-          <td style="text-align:right;">
-            <button type="button" data-rpw-del="${idx}" class="rpw-del-btn" title="Remove task">×</button>
-          </td>
-        </tr>
-      `;
-    }).join('');
+    const editingInTable = document.activeElement && tbody.contains(document.activeElement);
+    const existingRows = tbody.querySelectorAll('tr[data-rpw-row]');
 
-    tbody.querySelectorAll('.rpw-time-inp').forEach(function (inp) {
-      inp.addEventListener('change', function () {
-        const i = Number(inp.dataset.rpwIdx);
-        const v = Calc.parseFiniteNum(inp.value);
-        if (v !== null && v > 0) {
-          state.rpwTasks[i].time = v;
-          renderAll();
-        }
+    if (editingInTable && existingRows.length === state.rpwTasks.length) {
+      state.rpwTasks.forEach(function (t, idx) {
+        const tr = existingRows[idx];
+        const isOver = state.rpwTaktSec > 0 && t.time > state.rpwTaktSec;
+        tr.className = isOver ? 'row-bottleneck' : '';
+        tr.querySelector('.rpw-row-weight').textContent = String(rpwMap.get(t.id) || t.time);
       });
-    });
+    } else {
+      tbody.innerHTML = state.rpwTasks.map(function (t, idx) {
+        const isOver = state.rpwTaktSec > 0 && t.time > state.rpwTaktSec;
+        return `
+          <tr data-rpw-row="${idx}" class="${isOver ? 'row-bottleneck' : ''}">
+            <td>
+              <input type="text" value="${escapeHtml(t.id)}" data-rpw-idx="${idx}" aria-label="Task ${idx + 1} name" class="rpw-id-inp input-sm w-16 font-mono font-bold" />
+            </td>
+            <td>
+              <input type="number" min="0.1" step="1" value="${t.time}" data-rpw-idx="${idx}" aria-label="Task ${idx + 1} time seconds" class="rpw-time-inp input-sm w-14" />
+            </td>
+            <td>
+              <input type="text" value="${escapeHtml((t.preds || []).join(','))}" data-rpw-idx="${idx}" placeholder="none" aria-label="Task ${idx + 1} predecessors" class="rpw-pred-inp input-sm w-24" />
+            </td>
+            <td class="rpw-row-weight font-mono text-slate-600 tabular-nums">${rpwMap.get(t.id) || t.time}</td>
+            <td style="text-align:right;">
+              <button type="button" data-rpw-del="${idx}" class="rpw-del-btn" title="Remove task">×</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
 
-    tbody.querySelectorAll('.rpw-pred-inp').forEach(function (inp) {
-      inp.addEventListener('change', function () {
-        const i = Number(inp.dataset.rpwIdx);
-        state.rpwTasks[i].preds = inp.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-        renderAll();
-      });
-    });
-
-    tbody.querySelectorAll('.rpw-del-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        if (state.rpwTasks.length <= 2) {
-          showToast('Keep at least 2 tasks.');
-          return;
-        }
-        const i = Number(btn.dataset.rpwDel);
-        const remId = state.rpwTasks[i].id;
-        state.rpwTasks.splice(i, 1);
-        state.rpwTasks.forEach(function (t) {
-          t.preds = (t.preds || []).filter(function (p) { return p !== remId; });
+      tbody.querySelectorAll('.rpw-id-inp').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          const i = Number(inp.dataset.rpwIdx);
+          const oldId = state.rpwTasks[i].id;
+          const newId = inp.value.trim();
+          const duplicate = state.rpwTasks.some(function (task, idx) {
+            return idx !== i && task.id === newId;
+          });
+          if (!newId || duplicate) {
+            inp.value = oldId;
+            showToast('Task name must be non-empty and unique.');
+            return;
+          }
+          if (newId !== oldId) {
+            state.rpwTasks[i].id = newId;
+            state.rpwTasks.forEach(function (task) {
+              task.preds = (task.preds || []).map(function (p) { return p === oldId ? newId : p; });
+            });
+            renderAll();
+          }
         });
-        renderAll();
       });
-    });
+
+      tbody.querySelectorAll('.rpw-time-inp').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          const i = Number(inp.dataset.rpwIdx);
+          const v = Calc.parseFiniteNum(inp.value);
+          if (v !== null && v > 0) {
+            state.rpwTasks[i].time = v;
+            renderAll();
+          }
+        });
+      });
+
+      tbody.querySelectorAll('.rpw-pred-inp').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          const i = Number(inp.dataset.rpwIdx);
+          state.rpwTasks[i].preds = inp.value.split(/[,;\s]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+          renderAll();
+        });
+      });
+
+      tbody.querySelectorAll('.rpw-del-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (state.rpwTasks.length <= 1) {
+            showToast('Keep at least 1 task.');
+            return;
+          }
+          const i = Number(btn.dataset.rpwDel);
+          const remId = state.rpwTasks[i].id;
+          state.rpwTasks.splice(i, 1);
+          state.rpwTasks.forEach(function (t) {
+            t.preds = (t.preds || []).filter(function (p) { return p !== remId; });
+          });
+          renderAll();
+        });
+      });
+    }
 
     document.getElementById('rpw-stations-list').innerHTML = rpwRes.stations.map(function (s) {
+      const overBadge = s.overTakt ? '<span class="badge badge-bn ml-1">OVER TAKT</span>' : '';
       return `
         <div class="rpw-station-row ${s.overTakt ? 'over-takt' : ''}">
           <div>
             <span class="font-bold text-slate-900">Station ${s.index}:</span>
             <span class="ml-1 font-mono text-slate-700">${s.tasks.map(function (t) { return escapeHtml(t.id) + '(' + t.time + 's)'; }).join(' + ')}</span>
+            ${overBadge}
           </div>
           <div class="font-mono tabular-nums ${s.overTakt ? 'font-bold text-rose-700' : 'text-slate-700'}">
             Load: ${s.load}s / ${state.rpwTaktSec}s (Idle: ${s.idle}s)
@@ -1061,14 +1131,29 @@
       `;
     }).join('');
 
+    const maxLoad = rpwRes.stations.reduce(function (m, s) { return Math.max(m, s.load); }, 0);
+    const siTerms = rpwRes.stations.map(function (s) {
+      return `(${maxLoad} - ${s.load})²`;
+    }).join(' + ') || '0';
+    const rpwRankLine = rpwRes.sortedTasks.map(function (t) {
+      return `${t.id}=${t.rpw}`;
+    }).join(', ');
+    const stationSummaryLine = rpwRes.stations.map(function (s) {
+      return `S${s.index}=${s.tasks.map(function (t) { return t.id; }).join(',')} (${s.load}s)`;
+    }).join(' | ');
+
     document.getElementById('rpw-math-panel').textContent = [
-      `Total Work Content (∑t_i) = ${rpwRes.totalWork} sec | Takt Time (C) = ${state.rpwTaktSec} sec`,
-      `Theoretical Min Stations  = ⌈∑t_i / Takt⌉ = ⌈${rpwRes.totalWork} / ${state.rpwTaktSec}⌉ = ${rpwRes.nMin}`,
-      `Actual RPW Stations (n)   = ${rpwRes.nActual} (Controlling Cycle = ${rpwRes.cycleTime} sec)`,
-      `Line Efficiency (η)       = ∑t_i / (n × C) = ${rpwRes.totalWork} / (${rpwRes.nActual} × ${rpwRes.cycleTime}) = ${(rpwRes.efficiency * 100).toFixed(2)}%`,
-      `Balance Delay (1 − η)     = 1 − ${rpwRes.efficiency.toFixed(4)} = ${(rpwRes.balanceDelay * 100).toFixed(2)}%`,
-      `Smoothness Index (SI)     = √(∑(ST_max − ST_j)²) = ${rpwRes.smoothnessIndex.toFixed(2)} sec`
+      `RPW Ranking (desc)        = ${rpwRankLine}`,
+      `Total Work Time (∑t_i)    = ${rpwRes.totalWork} s | Takt Time = ${state.rpwTaktSec} s`,
+      `Theoretical Min Stations  = ceil(${rpwRes.totalWork} / ${state.rpwTaktSec}) = ${rpwRes.nMin}`,
+      `Assigned Stations (n)     = ${rpwRes.nActual} → ${stationSummaryLine}`,
+      `Line Efficiency (η)       = ∑t_i / (n × Takt) = ${rpwRes.totalWork} / (${rpwRes.nActual} × ${state.rpwTaktSec}) = ${(rpwRes.efficiency * 100).toFixed(1)}%`,
+      `Balance Delay (1 − η)     = 1 − ${rpwRes.efficiency.toFixed(4)} = ${(rpwRes.balanceDelay * 100).toFixed(1)}%`,
+      `Smoothness Index (SI)     = √(${siTerms}) = ${rpwRes.smoothnessIndex.toFixed(2)}`
     ].join('\n');
+
+    const rpwTaktRulePlugin = createHorizontalRulePlugin('rpwTaktRule', state.rpwTaktSec, '#2563eb');
+    const rpwYMax = Math.max(state.rpwTaktSec, maxLoad, 1);
 
     destroyChart(chartRpw);
     chartRpw = new Chart(document.getElementById('chart-rpw'), {
@@ -1077,7 +1162,7 @@
         labels: rpwRes.stations.map(function (s) { return 'St ' + s.index; }),
         datasets: [
           {
-            label: 'Station Load (sec)',
+            label: 'Station Load (s)',
             data: rpwRes.stations.map(function (s) { return s.load; }),
             backgroundColor: rpwRes.stations.map(function (s) { return s.overTakt ? '#e11d48' : '#0f172a'; }),
             borderRadius: 6
@@ -1087,17 +1172,39 @@
             label: `Takt (${state.rpwTaktSec}s)`,
             data: rpwRes.stations.map(function () { return state.rpwTaktSec; }),
             borderColor: '#2563eb',
-            borderWidth: 2,
+            backgroundColor: '#2563eb',
+            borderWidth: 0,
             borderDash: [6, 4],
-            pointRadius: 0
+            pointRadius: 0,
+            pointHoverRadius: 4
           }
         ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        scales: { y: { beginAtZero: true, title: { display: true, text: 'Seconds' } } }
-      }
+        plugins: {
+          tooltip: {
+            callbacks: {
+              afterLabel: function (ctx) {
+                if (ctx.datasetIndex !== 0) return '';
+                const st = rpwRes.stations[ctx.dataIndex];
+                if (!st) return '';
+                const taskList = st.tasks.map(function (t) { return t.id; }).join(', ');
+                return `Tasks: ${taskList} · Idle: ${st.idle}s`;
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            suggestedMax: Math.ceil(rpwYMax * 1.15),
+            title: { display: true, text: 'Seconds' }
+          }
+        }
+      },
+      plugins: [rpwTaktRulePlugin]
     });
   }
 
@@ -1528,11 +1635,17 @@
   });
 
   document.getElementById('btn-rpw-add').addEventListener('click', function () {
-    const nextNum = state.rpwTasks.length + 1;
+    const existingIds = new Set(state.rpwTasks.map(function (t) { return t.id; }));
+    let idx = state.rpwTasks.length + 1;
+    let newId = 'T' + idx;
+    while (existingIds.has(newId)) {
+      idx++;
+      newId = 'T' + idx;
+    }
     const lastId = state.rpwTasks.length ? state.rpwTasks[state.rpwTasks.length - 1].id : null;
-    state.rpwTasks.push({ id: 'T' + nextNum, time: 10, preds: lastId ? [lastId] : [] });
+    state.rpwTasks.push({ id: newId, time: 10, preds: lastId ? [lastId] : [] });
     renderAll();
-    showToast('Added task T' + nextNum + '.');
+    showToast('Added task ' + newId + '.');
   });
 
   // TOC cap & OE

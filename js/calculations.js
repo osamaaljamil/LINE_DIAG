@@ -704,23 +704,61 @@
   /**
    * Helgeson-Birnie Ranked Positional Weight (RPW) assembly line balancing.
    *
-   * @param {Array<Object>} tasks
-   * @param {number} taktSec
+   * Supports both positional `computeRPW(tasks, taktSec)` and object
+   * `computeRPW({ tasks, taktSec })` signatures.
+   *
+   * Formulas:
+   *   RPW(i)           = t_i + sum(t_j for all downstream followers j of i)
+   *   Theoretical Min  = ceil(sum(t_i) / Takt)
+   *   Line Efficiency  = sum(t_i) / (Stations * Takt)
+   *   Balance Delay    = 1 - Line Efficiency
+   *   Smoothness Index = sqrt(sum((ST_max - ST_k)^2))
+   *
+   * @param {Array<Object>|Object} tasksOrConfig
+   * @param {number} [legacyTaktSec]
    * @returns {Object}
    */
-  function computeRPW(tasks, taktSec) {
-    const taskList = Array.isArray(tasks) ? tasks : [];
+  function computeRPW(tasksOrConfig, legacyTaktSec) {
+    let rawTasks = [];
+    let taktInput = legacyTaktSec;
+    if (Array.isArray(tasksOrConfig)) {
+      rawTasks = tasksOrConfig;
+    } else {
+      const cfg = tasksOrConfig && typeof tasksOrConfig === 'object' ? tasksOrConfig : {};
+      rawTasks = Array.isArray(cfg.tasks) ? cfg.tasks : [];
+      taktInput = cfg.taktSec !== undefined ? cfg.taktSec : cfg.takt;
+    }
+
+    const parsedTakt = parseFiniteNum(taktInput);
+    const taktSec = parsedTakt !== null && parsedTakt > 0 ? parsedTakt : 0;
+
+    const taskList = rawTasks.map(function (raw, idx) {
+      const t = raw && typeof raw === 'object' ? raw : {};
+      const id = String(t.id !== undefined ? t.id : (t.name !== undefined ? t.name : 'T' + (idx + 1))).trim() || ('T' + (idx + 1));
+      const name = String(t.name !== undefined ? t.name : id).trim() || id;
+      const parsedTime = parseFiniteNum(t.time);
+      const time = parsedTime !== null && parsedTime > 0 ? parsedTime : 0;
+      const rawPreds = Array.isArray(t.preds)
+        ? t.preds
+        : (typeof t.preds === 'string' ? t.preds.split(/[,;\s]+/) : []);
+      const preds = rawPreds
+        .map(function (p) { return String(p == null ? '' : p).trim(); })
+        .filter(function (p) { return p && p !== id; });
+      return { id: id, name: name, time: time, preds: preds };
+    });
+
     const taskMap = new Map();
     taskList.forEach(function (t) {
-      const preds = (t.preds || []).filter(function (p) { return p && p !== t.id; });
-      taskMap.set(t.id, Object.assign({}, t, { preds: preds }));
+      taskMap.set(t.id, t);
     });
 
     const succMap = new Map();
     taskList.forEach(function (t) { succMap.set(t.id, []); });
     taskList.forEach(function (t) {
-      (t.preds || []).forEach(function (p) {
-        if (succMap.has(p)) succMap.get(p).push(t.id);
+      t.preds.forEach(function (p) {
+        if (succMap.has(p) && succMap.get(p).indexOf(t.id) === -1) {
+          succMap.get(p).push(t.id);
+        }
       });
     });
 
@@ -744,7 +782,10 @@
         const dt = taskMap.get(dId);
         if (dt) weight += dt.time;
       });
-      return Object.assign({}, t, { rpw: weight });
+      return Object.assign({}, t, {
+        followers: Array.from(desc),
+        rpw: weight
+      });
     });
 
     // Sort descending by RPW, tie-break by task time desc, then ID asc
@@ -752,11 +793,40 @@
       return (b.rpw - a.rpw) || (b.time - a.time) || a.id.localeCompare(b.id);
     });
 
+    const overTaktTasks = taktSec > 0
+      ? rpwList.filter(function (t) { return t.time > taktSec + 1e-9; })
+      : [];
+
+    const totalWork = taskList.reduce(function (acc, t) { return acc + t.time; }, 0);
+
+    if (taktSec <= 0 || taskList.length === 0) {
+      return {
+        valid: false,
+        taktSec: taktSec,
+        rpwList: rpwList,
+        sortedTasks: sorted,
+        stations: [],
+        totalWork: totalWork,
+        nMin: 0,
+        nActual: 0,
+        cycleTime: 0,
+        efficiency: 0,
+        controllingEfficiency: 0,
+        balanceDelay: 0,
+        smoothnessIndex: 0,
+        overTaktTasks: overTaktTasks,
+        hasOverTaktTasks: overTaktTasks.length > 0,
+        unassignedTasks: sorted,
+        hasCycleError: false
+      };
+    }
+
     const assigned = new Set();
     const stations = [];
     let safetyGuard = 0;
+    const maxLoops = sorted.length + 5;
 
-    while (assigned.size < sorted.length && safetyGuard < 100) {
+    while (assigned.size < sorted.length && safetyGuard < maxLoops) {
       safetyGuard++;
       const stTasks = [];
       let stTime = 0;
@@ -766,12 +836,12 @@
         for (let i = 0; i < sorted.length; i++) {
           const t = sorted[i];
           if (assigned.has(t.id)) continue;
-          const predsMet = (t.preds || []).every(function (p) {
+          const predsMet = t.preds.every(function (p) {
             return !taskMap.has(p) || assigned.has(p);
           });
           if (!predsMet) continue;
-          // Allow single task exceeding takt to occupy its own station
-          if (stTime + t.time <= taktSec || (stTasks.length === 0 && t.time > taktSec)) {
+          // Fit within Takt, or allow a single task exceeding Takt to occupy its own station
+          if (stTime + t.time <= taktSec + 1e-9 || (stTasks.length === 0 && t.time > taktSec)) {
             stTasks.push(t);
             stTime += t.time;
             assigned.add(t.id);
@@ -786,32 +856,44 @@
         tasks: stTasks,
         load: stTime,
         idle: Math.max(0, taktSec - stTime),
-        overTakt: stTime > taktSec
+        overTakt: stTime > taktSec + 1e-9
       });
     }
 
-    const totalWork = taskList.reduce(function (acc, t) { return acc + t.time; }, 0);
-    const nMin = taktSec > 0 ? Math.ceil(totalWork / taktSec) : 0;
+    const unassignedTasks = sorted.filter(function (t) { return !assigned.has(t.id); });
+    const hasCycleError = unassignedTasks.length > 0;
+
+    const nMin = Math.ceil(totalWork / taktSec - 1e-9);
     const nActual = stations.length;
     const loads = stations.map(function (s) { return s.load; });
-    const cycleTime = Math.max.apply(null, [taktSec].concat(loads).concat([1]));
-    const efficiency = nActual > 0 ? totalWork / (nActual * cycleTime) : 0;
-    const balanceDelay = 1 - efficiency;
     const maxLoad = Math.max.apply(null, loads.concat([0]));
+    const cycleTime = Math.max.apply(null, [taktSec].concat(loads).concat([1]));
+    const efficiency = nActual > 0 ? totalWork / (nActual * taktSec) : 0;
+    const controllingEfficiency = nActual > 0 ? totalWork / (nActual * cycleTime) : 0;
+    const balanceDelay = nActual > 0 ? 1 - efficiency : 0;
     const smoothnessIndex = Math.sqrt(
       stations.reduce(function (acc, s) { return acc + Math.pow(maxLoad - s.load, 2); }, 0)
     );
 
     return {
+      valid: !hasCycleError,
+      taktSec: taktSec,
       rpwList: rpwList,
+      sortedTasks: sorted,
       stations: stations,
       totalWork: totalWork,
       nMin: nMin,
       nActual: nActual,
       cycleTime: cycleTime,
+      maxLoad: maxLoad,
       efficiency: efficiency,
+      controllingEfficiency: controllingEfficiency,
       balanceDelay: balanceDelay,
-      smoothnessIndex: smoothnessIndex
+      smoothnessIndex: smoothnessIndex,
+      overTaktTasks: overTaktTasks,
+      hasOverTaktTasks: overTaktTasks.length > 0,
+      unassignedTasks: unassignedTasks,
+      hasCycleError: hasCycleError
     };
   }
 

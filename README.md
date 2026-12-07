@@ -1,4 +1,4 @@
-# Line Diagnostic (Step 2 · Offline PWA)
+# Line Diagnostic (Step 3 · Offline PWA)
 
 Installable, 100% offline-capable Progressive Web App (plain HTML/CSS/JS with zero external CDNs or frameworks) for shop-floor industrial engineering diagnostics.
 
@@ -8,7 +8,7 @@ Installable, 100% offline-capable Progressive Web App (plain HTML/CSS/JS with ze
 1. **Symptom Triage & Ranked Diagnosis:** 5 shop-floor entry points routing to the right IE method, paired with ranked action cards and an explicit Tool Limits panel.
 2. **OEE Loss Tree (Skill 24):** Availability, Performance, Quality, OEE, optional Six Big Losses splits (Minor Stops vs. Reduced Speed; Startup vs. Production Rejects), CSV-backed Downtime Pareto reflecting manual OEE inputs, breakdown-halving recovery math, and per-result **"Show the math"** panels.
 3. **Bottleneck Finder (Step 2):** Available shift time (seconds), customer demand per shift, editable station cycle-time table (seconds) with one-click sample CSV loading, Takt line bar chart highlighting the bottleneck, capacity gap, and substituted **"Show the math"** panel.
-4. **Line Balancing — Ranked Positional Weight (Skill 06):** Precedence editor, Helgeson-Birnie RPW workstation assignment, Line Efficiency, Balance Delay, and Smoothness Index.
+4. **Line Balancing — Ranked Positional Weight (Step 3 / Skill 06):** Target Takt input, editable task table (name, time, predecessors), Helgeson-Birnie RPW workstation assignment, theoretical minimum stations, line efficiency, balance delay, smoothness index, over-Takt warning banner, station load bar chart with Takt line, and substituted **"Show the math"** panel.
 5. **TOC Product Mix (Skill 21):** Throughput per Bottleneck Minute ranking vs. traditional unit-margin ranking to expose the Margin Trap.
 6. **Pure Calculation Engine (`js/calculations.js`):** Separated from DOM/Chart.js UI code (`js/app.js`), including OEE, Downtime Pareto, Kanban (`computeKanban`), Little's Law (`computeLittlesLaw`), Bottleneck, RPW, TOC, and RFC-4180/header-aware CSV parsing.
 7. **Automated Validation Suite (`tests.html` & Tab 6):** Standalone `tests.html` displaying green `PASS` / red `FAIL` badges for OEE, optional Six Big Losses, Bottleneck Finder, Kanban, Little's Law, CSV Downtime Pareto, RPW, and TOC benchmarks.

@@ -356,7 +356,81 @@
           });
         })();
 
-        // 10. TOC Throughput Accounting Benchmark (Skill 21)
+        // 10. RPW Step 3 Benchmark (A-F, Takt 40s)
+        (function () {
+          const res = Calc.computeRPW({
+            taktSec: 40,
+            tasks: [
+              { id: 'A', time: 10, preds: [] },
+              { id: 'B', time: 20, preds: ['A'] },
+              { id: 'C', time: 15, preds: ['A'] },
+              { id: 'D', time: 25, preds: ['B', 'C'] },
+              { id: 'E', time: 10, preds: ['D'] },
+              { id: 'F', time: 5, preds: ['E'] }
+            ]
+          });
+          const rpwMap = new Map(res.rpwList.map(function (t) { return [t.id, t.rpw]; }));
+          const s1 = res.stations[0] || { tasks: [], load: 0 };
+          const s2 = res.stations[1] || { tasks: [], load: 0 };
+          const s3 = res.stations[2] || { tasks: [], load: 0 };
+          const stIds = function (st) { return st.tasks.map(function (t) { return t.id; }).join(','); };
+
+          const pass =
+            res.valid === true &&
+            rpwMap.get('A') === 85 &&
+            rpwMap.get('B') === 60 &&
+            rpwMap.get('C') === 55 &&
+            rpwMap.get('D') === 40 &&
+            rpwMap.get('E') === 15 &&
+            rpwMap.get('F') === 5 &&
+            res.nActual === 3 &&
+            stIds(s1) === 'A,B' && s1.load === 30 &&
+            stIds(s2) === 'C,D' && s2.load === 40 &&
+            stIds(s3) === 'E,F' && s3.load === 15 &&
+            res.nMin === 3 &&
+            Math.abs(res.efficiency * 100 - 70.8333) < 0.1 &&
+            Math.abs(res.balanceDelay * 100 - 29.1667) < 0.1 &&
+            Math.abs(res.smoothnessIndex - 26.9258) < 0.01 &&
+            res.hasOverTaktTasks === false;
+
+          cases.push({
+            id: 'rpw-step3-benchmark',
+            title: 'RPW Step 3 Benchmark (A10, B20, C15, D25, E10, F5; Takt 40s)',
+            pass: pass,
+            expected: 'RPW A85/B60/C55/D40/E15/F5; S1=A,B(30), S2=C,D(40), S3=E,F(15); Min=3, Eff=70.8%, Delay=29.2%, SI=26.93',
+            actual: `RPW ${res.sortedTasks.map(function (t) { return t.id + t.rpw; }).join('/')}; ${res.stations.map(function (s) { return 'S' + s.index + '=' + stIds(s) + '(' + s.load + ')'; }).join(', ')}; Min=${res.nMin}, Eff=${(res.efficiency * 100).toFixed(1)}%, Delay=${(res.balanceDelay * 100).toFixed(1)}%, SI=${res.smoothnessIndex.toFixed(2)}`,
+            trace: `Total=${res.totalWork}s | Eff=${res.totalWork}/(${res.nActual}*40)=${(res.efficiency * 100).toFixed(2)}% | SI=sqrt((40-30)^2+(40-40)^2+(40-15)^2)=${res.smoothnessIndex.toFixed(2)}`
+          });
+        })();
+
+        // 11. RPW Single Task > Takt Warning Check
+        (function () {
+          const res = Calc.computeRPW({
+            taktSec: 40,
+            tasks: [
+              { id: 'A', time: 10, preds: [] },
+              { id: 'B', time: 48, preds: ['A'] },
+              { id: 'C', time: 12, preds: ['B'] }
+            ]
+          });
+          const pass =
+            res.hasOverTaktTasks === true &&
+            res.overTaktTasks.length === 1 &&
+            res.overTaktTasks[0].id === 'B' &&
+            res.stations.length === 3 &&
+            res.stations[1].overTakt === true;
+
+          cases.push({
+            id: 'rpw-over-takt-warning',
+            title: 'RPW Single Task > Takt Warning & Dedicated Station Handling',
+            pass: pass,
+            expected: 'hasOverTaktTasks=true for B (48s > 40s); 3 stations with S2 flagged overTakt',
+            actual: `hasOverTaktTasks=${res.hasOverTaktTasks} (${res.overTaktTasks.map(function (t) { return t.id + ':' + t.time + 's'; }).join(',')}), stations=${res.stations.length}, S2.overTakt=${res.stations[1] ? res.stations[1].overTakt : 'n/a'}`,
+            trace: `Tasks=[A:10, B:48, C:12], Takt=40s -> S1=A(10s), S2=B(48s OVER TAKT), S3=C(12s)`
+          });
+        })();
+
+        // 12. TOC Throughput Accounting Benchmark (Skill 21)
         (function () {
           const res = Calc.computeTOC({
             bottleneckCapMin: 2400,
