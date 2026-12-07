@@ -1127,14 +1127,52 @@ code {
 }
 
 .print-limits-list li + li {
-  margin-top: 0.25rem;
+  margin-top: 0.2rem;
+}
+
+.print-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.print-chart-card {
+  border: 1px solid var(--slate-300);
+  border-radius: 0.375rem;
+  padding: 0.375rem;
+  background-color: #ffffff;
+  break-inside: avoid;
+}
+
+.print-chart-title {
+  font-size: 0.625rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--slate-700);
+  margin-bottom: 0.25rem;
+}
+
+.print-chart-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.print-finding-item {
+  border: 1px solid var(--slate-300);
+  border-radius: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  background-color: #ffffff;
+  break-inside: avoid;
 }
 
 @media print {
   body {
     background: #ffffff !important;
     color: #000000 !important;
-    font-size: 11px;
+    font-size: 10px;
+    line-height: 1.35;
   }
 
   .no-print {
@@ -1147,15 +1185,23 @@ code {
 
   #print-report {
     display: block !important;
-    padding: 1rem;
+    padding: 0;
   }
 
   main {
     display: none !important;
   }
 
+  .print-header {
+    padding-bottom: 0.4rem;
+  }
+
+  .print-kpi-box {
+    padding: 0.35rem 0.45rem;
+  }
+
   @page {
-    margin: 0.5in;
+    margin: 0.4in;
     size: letter portrait;
   }
 }

@@ -414,6 +414,222 @@
     };
   }
 
+  function buildParetoChartConfig(pareto) {
+    const hasParetoItems = pareto.items.length > 0;
+    const pLabels = hasParetoItems
+      ? pareto.items.map(function (item) { return item.reason; })
+      : ['No Unplanned Downtime'];
+    const pBars = hasParetoItems
+      ? pareto.items.map(function (item) { return Number(item.minutes.toFixed(2)); })
+      : [0];
+    const pCum = hasParetoItems
+      ? pareto.items.map(function (item) { return Number(item.cumulativePct.toFixed(1)); })
+      : [0];
+
+    return {
+      type: 'bar',
+      data: {
+        labels: pLabels,
+        datasets: [
+          {
+            type: 'bar',
+            label: 'Downtime (min)',
+            data: pBars,
+            backgroundColor: '#ef4444',
+            borderRadius: 6,
+            yAxisID: 'y'
+          },
+          {
+            type: 'line',
+            label: 'Cumulative %',
+            data: pCum,
+            borderColor: '#0f172a',
+            backgroundColor: '#0f172a',
+            borderWidth: 2,
+            tension: 0.2,
+            pointRadius: 4,
+            yAxisID: 'y1'
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: {
+            type: 'linear',
+            position: 'left',
+            beginAtZero: true,
+            title: { display: true, text: 'Minutes' }
+          },
+          y1: {
+            type: 'linear',
+            position: 'right',
+            min: 0,
+            max: 100,
+            grid: { drawOnChartArea: false },
+            title: { display: true, text: 'Cumulative %' }
+          }
+        }
+      }
+    };
+  }
+
+  function isBottleneckRowResult(bnRes, idx, r) {
+    return idx === bnRes.bottleneckIndex ||
+      (bnRes.bottleneck.cycleSec > 0 && Math.abs(r.cycleSec - bnRes.bottleneck.cycleSec) < 1e-9);
+  }
+
+  function buildBottleneckChartConfig(bnRes) {
+    const bnTaktRulePlugin = createHorizontalRulePlugin('bnTaktRule', bnRes.taktSec, '#2563eb');
+    const yMax = Math.max(bnRes.taktSec, bnRes.bottleneck.cycleSec, 1);
+
+    return {
+      type: 'bar',
+      data: {
+        labels: bnRes.rows.map(function (r) { return r.name; }),
+        datasets: [
+          {
+            label: 'Station Cycle Time (s)',
+            data: bnRes.rows.map(function (r) { return Number(r.cycleSec.toFixed(2)); }),
+            backgroundColor: bnRes.rows.map(function (r, idx) {
+              return isBottleneckRowResult(bnRes, idx, r) ? '#e11d48'
+                : r.overTakt ? '#f59e0b' : '#0f172a';
+            }),
+            borderColor: bnRes.rows.map(function (r, idx) {
+              return isBottleneckRowResult(bnRes, idx, r) ? '#9f1239'
+                : r.overTakt ? '#b45309' : '#0f172a';
+            }),
+            borderWidth: bnRes.rows.map(function (r, idx) {
+              return isBottleneckRowResult(bnRes, idx, r) ? 2 : 0;
+            }),
+            borderRadius: 6
+          },
+          {
+            type: 'line',
+            label: `Takt Line (${bnRes.taktSec.toFixed(1)} s)`,
+            data: bnRes.rows.map(function () { return Number(bnRes.taktSec.toFixed(2)); }),
+            borderColor: '#2563eb',
+            backgroundColor: '#2563eb',
+            borderWidth: 0,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            pointHoverRadius: 4
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              afterLabel: function (ctx) {
+                if (ctx.datasetIndex !== 0) return '';
+                const row = bnRes.rows[ctx.dataIndex];
+                if (!row) return '';
+                const tag = isBottleneckRowResult(bnRes, ctx.dataIndex, row) ? ' · BOTTLENECK' : '';
+                return `Util: ${row.utilPct.toFixed(1)}% · Cap: ${row.capPerShift} u${tag}`;
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            suggestedMax: Math.ceil(yMax * 1.15),
+            title: { display: true, text: 'Seconds / Unit' }
+          }
+        }
+      },
+      plugins: [bnTaktRulePlugin]
+    };
+  }
+
+  function buildRPWChartConfig(rpwRes) {
+    const maxLoad = rpwRes.stations.reduce(function (m, s) { return Math.max(m, s.load); }, 0);
+    const rpwTaktRulePlugin = createHorizontalRulePlugin('rpwTaktRule', state.rpwTaktSec, '#2563eb');
+    const rpwYMax = Math.max(state.rpwTaktSec, maxLoad, 1);
+
+    return {
+      type: 'bar',
+      data: {
+        labels: rpwRes.stations.map(function (s) { return 'St ' + s.index; }),
+        datasets: [
+          {
+            label: 'Station Load (s)',
+            data: rpwRes.stations.map(function (s) { return s.load; }),
+            backgroundColor: rpwRes.stations.map(function (s) { return s.overTakt ? '#e11d48' : '#0f172a'; }),
+            borderRadius: 6
+          },
+          {
+            type: 'line',
+            label: `Takt (${state.rpwTaktSec}s)`,
+            data: rpwRes.stations.map(function () { return state.rpwTaktSec; }),
+            borderColor: '#2563eb',
+            backgroundColor: '#2563eb',
+            borderWidth: 0,
+            borderDash: [6, 4],
+            pointRadius: 0,
+            pointHoverRadius: 4
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          tooltip: {
+            callbacks: {
+              afterLabel: function (ctx) {
+                if (ctx.datasetIndex !== 0) return '';
+                const st = rpwRes.stations[ctx.dataIndex];
+                if (!st) return '';
+                const taskList = st.tasks.map(function (t) { return t.id; }).join(', ');
+                return `Tasks: ${taskList} · Idle: ${st.idle}s`;
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            suggestedMax: Math.ceil(rpwYMax * 1.15),
+            title: { display: true, text: 'Seconds' }
+          }
+        }
+      },
+      plugins: [rpwTaktRulePlugin]
+    };
+  }
+
+  function renderOffscreenChartDataUrl(chartConfig) {
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 420;
+      canvas.height = 190;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+      const cfg = {
+        type: chartConfig.type,
+        data: chartConfig.data,
+        options: Object.assign({}, chartConfig.options || {}, {
+          responsive: false,
+          maintainAspectRatio: false,
+          animation: false,
+          devicePixelRatio: 2
+        }),
+        plugins: chartConfig.plugins || []
+      };
+      const ch = new Chart(ctx, cfg);
+      const dataUrl = ch.toBase64Image('image/png', 1);
+      ch.destroy();
+      return dataUrl;
+    } catch (e) {
+      return '';
+    }
+  }
+
   // ===========================================================================
   // MASTER RENDER PIPELINE
   // ===========================================================================
@@ -458,7 +674,7 @@
     renderLittlesLaw(llBefore, llAfter);
     renderDataTab();
     runValidationSuite();
-    renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes);
+    renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter);
 
     saveState();
   }
@@ -680,64 +896,9 @@
     // Chart 2: CSV-backed Downtime Pareto reflecting manual OEE inputs
     const pareto = Calc.computeDowntimePareto(state.stations, state.oee);
     const hasParetoItems = pareto.items.length > 0;
-    const pLabels = hasParetoItems
-      ? pareto.items.map(function (item) { return item.reason; })
-      : ['No Unplanned Downtime'];
-    const pBars = hasParetoItems
-      ? pareto.items.map(function (item) { return Number(item.minutes.toFixed(2)); })
-      : [0];
-    const pCum = hasParetoItems
-      ? pareto.items.map(function (item) { return Number(item.cumulativePct.toFixed(1)); })
-      : [0];
 
     destroyChart(chartOeePareto);
-    chartOeePareto = new Chart(document.getElementById('chart-oee-pareto'), {
-      type: 'bar',
-      data: {
-        labels: pLabels,
-        datasets: [
-          {
-            type: 'bar',
-            label: 'Downtime (min)',
-            data: pBars,
-            backgroundColor: '#ef4444',
-            borderRadius: 6,
-            yAxisID: 'y'
-          },
-          {
-            type: 'line',
-            label: 'Cumulative %',
-            data: pCum,
-            borderColor: '#0f172a',
-            backgroundColor: '#0f172a',
-            borderWidth: 2,
-            tension: 0.2,
-            pointRadius: 4,
-            yAxisID: 'y1'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: {
-            type: 'linear',
-            position: 'left',
-            beginAtZero: true,
-            title: { display: true, text: 'Minutes' }
-          },
-          y1: {
-            type: 'linear',
-            position: 'right',
-            min: 0,
-            max: 100,
-            grid: { drawOnChartArea: false },
-            title: { display: true, text: 'Cumulative %' }
-          }
-        }
-      }
-    });
+    chartOeePareto = new Chart(document.getElementById('chart-oee-pareto'), buildParetoChartConfig(pareto));
 
     const brkScale = pareto.csvBreakdown > 0 ? (pareto.manualBreakdown / pareto.csvBreakdown) : 0;
     const chgScale = pareto.csvChangeover > 0 ? (pareto.manualChangeover / pareto.csvChangeover) : 0;
@@ -899,71 +1060,8 @@
     document.getElementById('bn-math-panel').textContent = mathLines.join('\n');
 
     // 4. Bar Chart with Bottleneck Highlight & Horizontal Takt Line
-    const bnTaktRulePlugin = createHorizontalRulePlugin('bnTaktRule', bnRes.taktSec, '#2563eb');
-
-    const yMax = Math.max(bnRes.taktSec, bnRes.bottleneck.cycleSec, 1);
-
     destroyChart(chartBn);
-    chartBn = new Chart(document.getElementById('chart-bn'), {
-      type: 'bar',
-      data: {
-        labels: bnRes.rows.map(function (r) { return r.name; }),
-        datasets: [
-          {
-            label: 'Station Cycle Time (s)',
-            data: bnRes.rows.map(function (r) { return Number(r.cycleSec.toFixed(2)); }),
-            backgroundColor: bnRes.rows.map(function (r, idx) {
-              return isBnRow(idx, r) ? '#e11d48'
-                : r.overTakt ? '#f59e0b' : '#0f172a';
-            }),
-            borderColor: bnRes.rows.map(function (r, idx) {
-              return isBnRow(idx, r) ? '#9f1239'
-                : r.overTakt ? '#b45309' : '#0f172a';
-            }),
-            borderWidth: bnRes.rows.map(function (r, idx) {
-              return isBnRow(idx, r) ? 2 : 0;
-            }),
-            borderRadius: 6
-          },
-          {
-            type: 'line',
-            label: `Takt Line (${bnRes.taktSec.toFixed(1)} s)`,
-            data: bnRes.rows.map(function () { return Number(bnRes.taktSec.toFixed(2)); }),
-            borderColor: '#2563eb',
-            backgroundColor: '#2563eb',
-            borderWidth: 0,
-            borderDash: [6, 4],
-            pointRadius: 0,
-            pointHoverRadius: 4
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          tooltip: {
-            callbacks: {
-              afterLabel: function (ctx) {
-                if (ctx.datasetIndex !== 0) return '';
-                const row = bnRes.rows[ctx.dataIndex];
-                if (!row) return '';
-                const tag = isBnRow(ctx.dataIndex, row) ? ' · BOTTLENECK' : '';
-                return `Util: ${row.utilPct.toFixed(1)}% · Cap: ${row.capPerShift} u${tag}`;
-              }
-            }
-          }
-        },
-        scales: {
-          y: {
-            beginAtZero: true,
-            suggestedMax: Math.ceil(yMax * 1.15),
-            title: { display: true, text: 'Seconds / Unit' }
-          }
-        }
-      },
-      plugins: [bnTaktRulePlugin]
-    });
+    chartBn = new Chart(document.getElementById('chart-bn'), buildBottleneckChartConfig(bnRes));
   }
 
   // ===========================================================================
@@ -1133,60 +1231,8 @@
       `Smoothness Index (SI)     = √(${siTerms}) = ${rpwRes.smoothnessIndex.toFixed(2)}`
     ].join('\n');
 
-    const rpwTaktRulePlugin = createHorizontalRulePlugin('rpwTaktRule', state.rpwTaktSec, '#2563eb');
-    const rpwYMax = Math.max(state.rpwTaktSec, maxLoad, 1);
-
     destroyChart(chartRpw);
-    chartRpw = new Chart(document.getElementById('chart-rpw'), {
-      type: 'bar',
-      data: {
-        labels: rpwRes.stations.map(function (s) { return 'St ' + s.index; }),
-        datasets: [
-          {
-            label: 'Station Load (s)',
-            data: rpwRes.stations.map(function (s) { return s.load; }),
-            backgroundColor: rpwRes.stations.map(function (s) { return s.overTakt ? '#e11d48' : '#0f172a'; }),
-            borderRadius: 6
-          },
-          {
-            type: 'line',
-            label: `Takt (${state.rpwTaktSec}s)`,
-            data: rpwRes.stations.map(function () { return state.rpwTaktSec; }),
-            borderColor: '#2563eb',
-            backgroundColor: '#2563eb',
-            borderWidth: 0,
-            borderDash: [6, 4],
-            pointRadius: 0,
-            pointHoverRadius: 4
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          tooltip: {
-            callbacks: {
-              afterLabel: function (ctx) {
-                if (ctx.datasetIndex !== 0) return '';
-                const st = rpwRes.stations[ctx.dataIndex];
-                if (!st) return '';
-                const taskList = st.tasks.map(function (t) { return t.id; }).join(', ');
-                return `Tasks: ${taskList} · Idle: ${st.idle}s`;
-              }
-            }
-          }
-        },
-        scales: {
-          y: {
-            beginAtZero: true,
-            suggestedMax: Math.ceil(rpwYMax * 1.15),
-            title: { display: true, text: 'Seconds' }
-          }
-        }
-      },
-      plugins: [rpwTaktRulePlugin]
-    });
+    chartRpw = new Chart(document.getElementById('chart-rpw'), buildRPWChartConfig(rpwRes));
   }
 
   // ===========================================================================
@@ -1489,6 +1535,33 @@
   // TAB 7: DATA & CSV (WITH DOWNTIME_REASON SUPPORT)
   // ===========================================================================
 
+  function buildStationsCsvText() {
+    const csvLines = ['station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason'];
+    state.stations.forEach(function (s) {
+      csvLines.push([
+        escapeCsvCell(s.name),
+        escapeCsvCell(s.cycleMin),
+        escapeCsvCell(s.breakdownMin),
+        escapeCsvCell(s.changeoverMin),
+        escapeCsvCell(s.defects),
+        escapeCsvCell(s.downtimeReason || 'None')
+      ].join(','));
+    });
+    return csvLines.join('\n');
+  }
+
+  function showCsvFeedback(isError, msg) {
+    const el = document.getElementById('csv-feedback-banner');
+    if (!el) return;
+    if (!msg) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    el.className = 'mt-3 text-xs ' + (isError ? 'subbox-rose text-rose-950' : 'subbox-emerald text-emerald-950');
+    el.textContent = msg;
+  }
+
   function renderDataTab() {
     const tbody = document.getElementById('data-preview-tbody');
     tbody.innerHTML = state.stations.map(function (s) {
@@ -1505,18 +1578,7 @@
       `;
     }).join('');
 
-    const csvLines = ['station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason'];
-    state.stations.forEach(function (s) {
-      csvLines.push([
-        escapeCsvCell(s.name),
-        escapeCsvCell(s.cycleMin),
-        escapeCsvCell(s.breakdownMin),
-        escapeCsvCell(s.changeoverMin),
-        escapeCsvCell(s.defects),
-        escapeCsvCell(s.downtimeReason || 'None')
-      ].join(','));
-    });
-    document.getElementById('csv-paste-area').value = csvLines.join('\n');
+    document.getElementById('csv-paste-area').value = buildStationsCsvText();
   }
 
   function applyParsedStations(stations, syncOeeTotals) {
@@ -1532,11 +1594,14 @@
   function applyCsvText(text) {
     const result = Calc.parseStationCsv(text);
     if (result.error) {
+      showCsvFeedback(true, 'CSV Import Error: ' + result.error);
       showToast(result.error);
       return;
     }
     applyParsedStations(result.stations, true);
-    showToast(`Imported ${result.stations.length} stations and updated OEE totals.`);
+    const okMsg = `Imported ${result.stations.length} stations and updated OEE downtime, defects, Downtime Pareto, and Bottleneck Finder.`;
+    showCsvFeedback(false, okMsg);
+    showToast(okMsg);
   }
 
   function fetchSampleCsvAndApply(isReset, syncOeeTotals, onDone) {
@@ -1659,21 +1724,83 @@
   }
 
   // ===========================================================================
-  // PRINT SUMMARY
+  // 1-PAGE PRINT SUMMARY (WITH DIAGNOSTIC CHARTS)
   // ===========================================================================
 
-  function renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes) {
-    document.getElementById('print-date').textContent = new Date().toISOString().slice(0, 10);
+  let lastPrintSnapshot = null;
+
+  function refreshPrintCharts() {
+    if (!lastPrintSnapshot) return;
+    const snap = lastPrintSnapshot;
+    const pareto = Calc.computeDowntimePareto(state.stations, state.oee);
+    const charts = [
+      { title: 'Downtime Pareto (min)', url: renderOffscreenChartDataUrl(buildParetoChartConfig(pareto)) },
+      { title: 'Bottleneck CT vs. Takt (s)', url: renderOffscreenChartDataUrl(buildBottleneckChartConfig(snap.bnRes)) },
+      { title: 'RPW Station Load (s)', url: renderOffscreenChartDataUrl(buildRPWChartConfig(snap.rpwRes)) }
+    ];
+    const grid = document.getElementById('print-charts-grid');
+    if (!grid) return;
+    grid.innerHTML = charts.map(function (c) {
+      if (!c.url) return '';
+      return `
+        <div class="print-chart-card">
+          <div class="print-chart-title">${escapeHtml(c.title)}</div>
+          <img src="${c.url}" alt="${escapeHtml(c.title)}" class="print-chart-img" />
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter) {
+    lastPrintSnapshot = {
+      oeeRes: oeeRes,
+      bnRes: bnRes,
+      rpwRes: rpwRes,
+      tocRes: tocRes,
+      kbRes: kbRes,
+      llBefore: llBefore,
+      llAfter: llAfter
+    };
+
+    document.getElementById('print-date').textContent = 'Date: ' + new Date().toISOString().slice(0, 10);
     document.getElementById('print-kpi-grid').innerHTML = `
       <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">Line OEE</div><div class="font-mono text-sm font-bold">${(oeeRes.OEE * 100).toFixed(1)}%</div></div>
-      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">Constraint</div><div class="text-xs font-bold">${escapeHtml(bnRes.bottleneck.name)} (${bnRes.bottleneck.utilPct.toFixed(0)}%)</div></div>
+      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">Constraint</div><div class="text-xs font-bold">${escapeHtml(bnRes.bottleneck.name)} (${bnRes.bottleneck.utilPct.toFixed(1)}%)</div></div>
       <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">RPW Efficiency</div><div class="font-mono text-sm font-bold">${(rpwRes.efficiency * 100).toFixed(1)}% (${rpwRes.nActual} st)</div></div>
-      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">TOC Gain</div><div class="font-mono text-sm font-bold">+$${tocRes.trapDiff.toLocaleString()}/wk</div></div>
+      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">TOC Margin Gain</div><div class="font-mono text-sm font-bold">+$${formatMoney(tocRes.trapDiff)}/wk</div></div>
     `;
-    document.getElementById('print-findings').innerHTML = document.getElementById('diagnosis-list').innerHTML;
+
+    const findings = Rules.generateDiagnosisFindings({
+      oeeInput: state.oee,
+      oeeRes: oeeRes,
+      bnRes: bnRes,
+      rpwRes: rpwRes,
+      tocRes: tocRes,
+      shiftDemand: state.shiftDemand,
+      rpwTaktSec: state.rpwTaktSec
+    });
+    document.getElementById('print-findings').innerHTML = findings.slice(0, 4).map(function (f, i) {
+      return `
+        <div class="print-finding-item">
+          <div class="flex items-center justify-between gap-2">
+            <strong class="text-11">${i + 1}. ${escapeHtml(f.title)}</strong>
+            <span class="badge ${f.badgeClass}">${escapeHtml(f.severity)}</span>
+          </div>
+          <div class="font-mono text-10 text-slate-700 mt-0-5">${escapeHtml(f.evidence)}</div>
+          <div class="text-10 mt-0-5"><strong>Do:</strong> ${escapeHtml(f.doNext)} | <strong>Avoid:</strong> ${escapeHtml(f.doNot)} | <strong>Est. Gain:</strong> ${escapeHtml(f.gain)}</div>
+        </div>
+      `;
+    }).join('');
+
+    const bLt = llBefore && llBefore.valid ? llBefore.leadTime.toFixed(2) : '0.00';
+    const aLt = llAfter && llAfter.valid ? llAfter.leadTime.toFixed(2) : '0.00';
     document.getElementById('print-oee-summary').textContent =
-      `Planned: ${oeeRes.plannedTime}m | Run: ${oeeRes.runTime}m | A=${(oeeRes.A * 100).toFixed(1)}% P=${(oeeRes.P * 100).toFixed(1)}% Q=${(oeeRes.Q * 100).toFixed(1)}%\n` +
-      `Takt: ${bnRes.taktSec.toFixed(1)}s (${bnRes.taktMin.toFixed(2)}m) | Bottleneck CT: ${bnRes.bottleneck.cycleSec.toFixed(1)}s | Cap: ${bnRes.shiftCapacity} u/shift`;
+      `OEE     : A=${(oeeRes.A * 100).toFixed(1)}% P=${(oeeRes.P * 100).toFixed(1)}% Q=${(oeeRes.Q * 100).toFixed(1)}% | Planned=${oeeRes.plannedTime}m Run=${oeeRes.runTime}m\n` +
+      `Takt/BN : Takt=${bnRes.taktSec.toFixed(1)}s | BN=${bnRes.bottleneck.cycleSec.toFixed(1)}s | Cap=${bnRes.shiftCapacity}u | Gap=${bnRes.capacityGap}u\n` +
+      `RPW/TOC : RPW Min=${rpwRes.nMin}, Actual=${rpwRes.nActual}, SI=${rpwRes.smoothnessIndex.toFixed(2)} | TOC Optimal=$${formatMoney(tocRes.optimal.totalT)}/wk\n` +
+      `Pull/WIP: Kanban=${kbRes.cards} cards (max ${kbRes.cards * state.kanban.binSize}u) | Little's Law=${bLt}h -> ${aLt}h`;
+
+    refreshPrintCharts();
   }
 
   // ===========================================================================
@@ -1884,9 +2011,23 @@
   document.getElementById('csv-file-input').addEventListener('change', function (e) {
     const file = e.target.files[0];
     if (!file) return;
+    if (file.name && !/\.(csv|txt)$/i.test(file.name)) {
+      const extErr = `Unsupported file "${file.name}". Please choose a .csv (or .txt) station file.`;
+      showCsvFeedback(true, extErr);
+      showToast(extErr);
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = function () {
       applyCsvText(String(reader.result || ''));
+      e.target.value = '';
+    };
+    reader.onerror = function () {
+      const readErr = 'Could not read the selected file.';
+      showCsvFeedback(true, readErr);
+      showToast(readErr);
+      e.target.value = '';
     };
     reader.readAsText(file);
   });
@@ -1896,27 +2037,31 @@
   });
 
   document.getElementById('btn-download-csv').addEventListener('click', function () {
-    const text = document.getElementById('csv-paste-area').value;
+    const text = buildStationsCsvText();
     const blob = new Blob([text], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'automotive_5station_sample.csv';
+    a.download = 'line_diagnostic_stations.csv';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showToast('Downloaded sample CSV.');
+    showCsvFeedback(false, `Exported ${state.stations.length} stations (with downtime reasons & defects) to line_diagnostic_stations.csv.`);
+    showToast('Exported station & downtime CSV.');
   });
 
   document.getElementById('btn-reset-sample').addEventListener('click', function () {
     state = getDefaultState();
     renderAll();
     fetchSampleCsvAndApply(true, true);
+    showCsvFeedback(false, '');
     showToast('Reset to 5-station automotive sample dataset.');
   });
 
+  window.addEventListener('beforeprint', refreshPrintCharts);
   document.getElementById('btn-print-report').addEventListener('click', function () {
+    refreshPrintCharts();
     window.print();
   });
 

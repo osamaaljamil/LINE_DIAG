@@ -120,17 +120,17 @@
           </div>
 
           <!-- Limits Panel -->
-          <div class="card-amber">
+          <div class="card-amber" id="tool-limits-panel">
             <div class="flex items-center gap-2">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-amber-700 shrink-0" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              <h2 class="text-sm font-bold text-amber-950">Tool Limits (What v1 Cannot Diagnose)</h2>
+              <h2 class="text-sm font-bold text-amber-950">Tool Limits (What This Tool Cannot Diagnose)</h2>
             </div>
             <ul class="limits-list">
-              <li><strong>Stochastic variability &amp; starving/blocking:</strong> Uses deterministic cycle times, not discrete-event simulation (Skill 08).</li>
-              <li><strong>Defect root causes:</strong> Flags scrap counts and quality loss, but does not run SPC, Gage R&amp;R, or 8D RCA (Skills 09–11, 19).</li>
-              <li><strong>Multi-constraint / shifting bottlenecks:</strong> Assumes one primary static constraint per shift.</li>
-              <li><strong>Setup choreography:</strong> Flags setup/changeover and WIP symptoms (pair with Kanban Sizing &amp; Little's Law tabs); field SMED &amp; VSM mapping remain external shop-floor studies.</li>
-              <li><strong>Status note:</strong> Functionally implemented and tested against textbook cases—not yet validated on live factory floor telemetry.</li>
+              <li><strong>No live machine / factory data:</strong> Operates solely on manual inputs and imported CSV snapshots; does not connect to PLCs, MES, or live IoT telemetry.</li>
+              <li><strong>No stochastic variability or queue simulation:</strong> Uses deterministic cycle times and averages, not discrete-event simulation for random breakdowns, starving, or blocking.</li>
+              <li><strong>Single product line &amp; static constraint:</strong> Models one production line at a time assuming a single static bottleneck per shift (does not model shifting bottlenecks or multi-plant routing).</li>
+              <li><strong>Defect root cause &amp; on-floor SMED:</strong> Quantifies scrap and changeover losses, but SPC, Gage R&amp;R, 8D RCA, and physical setup choreography require shop-floor follow-up.</li>
+              <li><strong>Validation status:</strong> Functionally implemented and tested against textbook cases. Not yet validated on live factory data.</li>
             </ul>
           </div>
         </div>
@@ -702,14 +702,16 @@
           <div class="mt-4 flex flex-wrap items-center gap-2">
             <label class="btn btn-primary btn-lg">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-              <span>Choose CSV File</span>
+              <span>Import CSV File</span>
               <input id="csv-file-input" type="file" accept=".csv,text/csv" class="hidden" />
             </label>
             <button id="btn-download-csv" type="button" class="btn btn-secondary btn-lg">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>Download Sample CSV</span>
+              <span>Export Station &amp; Downtime CSV</span>
             </button>
           </div>
+
+          <div id="csv-feedback-banner" class="hidden mt-3 text-xs" role="status"></div>
 
           <div class="mt-4">
             <label for="csv-paste-area" class="field-label uppercase tracking-wider">Or Paste CSV Directly</label>
@@ -741,34 +743,39 @@
     </section>
   </main>
 
-  <!-- Print-Only 1-Page Executive Diagnostic Summary -->
+  <!-- Print-Only 1-Page Executive Plant Diagnostic Summary -->
   <section id="print-report" class="print-only">
     <div class="print-header">
       <div>
-        <h1 style="font-size: 1.25rem; font-weight: 700;">Line Diagnostic — 1-Page Engineering Summary</h1>
-        <p class="text-xs text-slate-600">Industrial &amp; Production Engineering · Quantitative Shop-Floor Audit</p>
+        <h1 style="font-size: 1.15rem; font-weight: 700;">Line Diagnostic — Plant Diagnostic Summary</h1>
+        <p class="text-11 text-slate-600">Industrial &amp; Production Engineering · Offline Quantitative Shop-Floor Audit</p>
       </div>
-      <div class="text-xs font-mono" style="text-align: right;">
+      <div class="text-10 font-mono" style="text-align: right;">
         <div id="print-date"></div>
-        <div>Status: Textbook-Verified v1</div>
+        <div>Functionally implemented &amp; textbook-tested · Not validated on live factory data</div>
       </div>
     </div>
-    <div id="print-kpi-grid" class="mt-3 grid grid-cols-4 gap-2"></div>
-    <div class="mt-4">
-      <h2 class="print-section-title">Ranked Diagnostic Findings</h2>
-      <div id="print-findings" class="mt-2 space-y-2"></div>
+    <div id="print-kpi-grid" class="mt-2 grid grid-cols-4 gap-2"></div>
+    <div class="mt-2">
+      <h2 class="print-section-title">Diagnostic Charts</h2>
+      <div id="print-charts-grid" class="mt-1-5 print-charts-grid"></div>
     </div>
-    <div class="mt-4 grid grid-cols-2 gap-4">
+    <div class="mt-2">
+      <h2 class="print-section-title">Ranked Diagnostic Findings (Action Plan)</h2>
+      <div id="print-findings" class="mt-1-5 space-y-1"></div>
+    </div>
+    <div class="mt-2 grid grid-cols-2 gap-3">
       <div>
-        <h2 class="print-section-title">OEE &amp; Bottleneck Snapshot</h2>
+        <h2 class="print-section-title">Module Key Numbers</h2>
         <div id="print-oee-summary" class="print-summary-pre"></div>
       </div>
       <div>
         <h2 class="print-section-title">Scope &amp; Tool Limits</h2>
         <ul class="print-limits-list">
-          <li>Deterministic model (does not simulate stochastic queues or starving/blocking).</li>
-          <li>Flags defect counts; root cause requires SPC / Gage R&amp;R / 8D RCA.</li>
-          <li>Assumes single primary constraint per shift; SMED &amp; Kanban deferred to v2.</li>
+          <li>No live machine/PLC data (static manual &amp; CSV snapshots only).</li>
+          <li>No stochastic effects (deterministic cycle times; no queue simulation).</li>
+          <li>Single product line &amp; static bottleneck per shift; SPC/8D/SMED offline.</li>
+          <li>Functionally implemented and tested against textbook cases. Not yet validated on live factory data.</li>
         </ul>
       </div>
     </div>

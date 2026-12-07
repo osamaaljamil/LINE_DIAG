@@ -619,6 +619,31 @@
           });
         })();
 
+        // 16. Bad CSV Error Messages (Step 6)
+        (function () {
+          const emptyRes = Calc.parseStationCsv('');
+          const headerOnlyRes = Calc.parseStationCsv('station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason');
+          const unclosedQuoteRes = Calc.parseStationCsv('station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason\n"S1,1.2,0,0,0,Jam');
+          const badHeadersRes = Calc.parseStationCsv('foo,bar\n1,2');
+          const negCycleRes = Calc.parseStationCsv('station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason\nS1,-1.5,0,0,0,None');
+          const badNumRes = Calc.parseStationCsv('station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason\nS1,1.5,abc,0,0,None');
+
+          const allRejected = [emptyRes, headerOnlyRes, unclosedQuoteRes, badHeadersRes, negCycleRes, badNumRes].every(function (r) {
+            return r.stations.length === 0 && typeof r.error === 'string' && r.error.length > 10;
+          });
+
+          cases.push({
+            id: 'csv-bad-file-errors',
+            title: 'CSV Import Validation Errors (Empty, Header-Only, Unclosed Quote, Bad Header, Negative, Non-Numeric)',
+            pass: allRejected,
+            expected: 'All 6 malformed CSV inputs return 0 stations and descriptive error messages',
+            actual: allRejected
+              ? `All 6 rejected cleanly (e.g. "${unclosedQuoteRes.error}" / "${badNumRes.error}")`
+              : 'At least one malformed CSV was not rejected with an error',
+            trace: `Empty="${emptyRes.error}" | BadHeader="${badHeadersRes.error}" | Neg="${negCycleRes.error}"`
+          });
+        })();
+
         // Render Summary & Cards
         const passed = cases.filter(function (c) { return c.pass; }).length;
         const failed = cases.length - passed;

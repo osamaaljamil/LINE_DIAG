@@ -1006,7 +1006,7 @@
    * embedded commas/newlines and escaped `""` double quotes.
    *
    * @param {string} text
-   * @returns {Array<Array<string>>}
+   * @returns {{ rows: Array<Array<string>>, unclosedQuote: boolean }}
    */
   function parseCsvRows(text) {
     const clean = text.replace(/^\uFEFF/, '');
@@ -1053,24 +1053,63 @@
       rows.push(currentRow);
     }
 
-    return rows;
+    return { rows: rows, unclosedQuote: inQuotes };
+  }
+
+  /**
+   * Validate an optional non-negative numeric CSV cell.
+   * Empty cells default to 0; non-numeric or negative values return an error string.
+   *
+   * @param {Array<string>} cols
+   * @param {number} idx
+   * @param {string} label
+   * @param {number} rowNum
+   * @param {string} stationName
+   * @returns {{ value: number, error: string|null }}
+   */
+  function parseOptionalCsvNonNeg(cols, idx, label, rowNum, stationName) {
+    if (idx < 0 || idx >= cols.length) {
+      return { value: 0, error: null };
+    }
+    const raw = (cols[idx] || '').trim();
+    if (raw === '') {
+      return { value: 0, error: null };
+    }
+    const num = parseFiniteNum(raw);
+    const prefix = 'Row ' + rowNum + (stationName ? ' ("' + stationName + '")' : '') + ': ';
+    if (num === null) {
+      return { value: 0, error: prefix + label + ' ("' + raw + '") must be a number.' };
+    }
+    if (num < 0) {
+      return { value: 0, error: prefix + label + ' cannot be negative.' };
+    }
+    return { value: num, error: null };
   }
 
   /**
    * Parse station CSV (supporting both 5-column and 6-column layouts and
-   * arbitrary column ordering via case-insensitive header matching).
+   * arbitrary column ordering via case-insensitive header matching) with
+   * strict descriptive error reporting for malformed files.
    *
    * @param {string} text
    * @returns {{ stations: Array<Object>, error: string|null }}
    */
   function parseStationCsv(text) {
     if (typeof text !== 'string' || text.trim() === '') {
-      return { stations: [], error: 'CSV must include a header row and at least 1 station.' };
+      return { stations: [], error: 'CSV is empty. Provide a header row and at least 1 station row.' };
+    }
+    if (/\u0000/.test(text)) {
+      return { stations: [], error: 'File contains binary bytes and is not a valid text CSV.' };
     }
 
-    const rows = parseCsvRows(text);
+    const parsedRows = parseCsvRows(text);
+    if (parsedRows.unclosedQuote) {
+      return { stations: [], error: 'Malformed CSV: unclosed quotation mark (").' };
+    }
+
+    const rows = parsedRows.rows;
     if (rows.length < 2) {
-      return { stations: [], error: 'CSV must include a header row and at least 1 station.' };
+      return { stations: [], error: 'CSV must include a header row and at least 1 station data row.' };
     }
 
     const headers = rows[0].map(function (h) {
@@ -1095,7 +1134,13 @@
     const hasCycleCol = idxCycleMin !== -1 || idxCycleSec !== -1;
     const headerMatched = idxStation !== -1 && hasCycleCol;
     if (!headerMatched) {
-      // Positional fallback (0..4, optional 5) for legacy header aliases
+      if (headers.length < 5) {
+        return {
+          stations: [],
+          error: 'Missing required CSV columns. Expected header with "station" and "cycle_time_min" (or "cycle_time_sec"), plus optional breakdown_min, changeover_min, defects, downtime_reason.'
+        };
+      }
+      // Positional fallback (0..4, optional 5) for legacy 5-6 column layouts without standard header names
       idxStation = 0;
       idxCycleMin = 1;
       idxCycleSec = -1;
@@ -1107,12 +1152,26 @@
 
     const maxRequiredIdx = Math.max(idxStation, idxCycleMin !== -1 ? idxCycleMin : idxCycleSec);
     const stations = [];
+    const rowErrors = [];
+
     for (let r = 1; r < rows.length; r++) {
+      const rowNum = r + 1;
       const cols = rows[r];
-      if (!headerMatched && cols.length < 5) continue;
-      if (headerMatched && cols.length <= maxRequiredIdx) continue;
+      if (!headerMatched && cols.length < 5) {
+        rowErrors.push('Row ' + rowNum + ': expected at least 5 columns (found ' + cols.length + ').');
+        continue;
+      }
+      if (headerMatched && cols.length <= maxRequiredIdx) {
+        rowErrors.push('Row ' + rowNum + ': missing required station or cycle time column.');
+        continue;
+      }
 
       const name = (cols[idxStation] || '').trim();
+      if (!name) {
+        rowErrors.push('Row ' + rowNum + ': station name is empty.');
+        continue;
+      }
+
       let ctMin = idxCycleMin !== -1 ? parseFiniteNum(cols[idxCycleMin]) : null;
       let ctSec = idxCycleSec !== -1 ? parseFiniteNum(cols[idxCycleSec]) : null;
       if (ctMin !== null && ctMin > 0) {
@@ -1120,14 +1179,16 @@
       } else if (ctSec !== null && ctSec > 0) {
         ctMin = ctSec / 60;
       } else {
+        rowErrors.push('Row ' + rowNum + ' ("' + name + '"): cycle time must be a positive number.');
         continue;
       }
-      if (!name) continue;
 
-      const brk = idxBreakdown >= 0 && idxBreakdown < cols.length ? toNonNeg(cols[idxBreakdown]) : 0;
-      const chg = idxChangeover >= 0 && idxChangeover < cols.length ? toNonNeg(cols[idxChangeover]) : 0;
-      const defNum = idxDefects >= 0 && idxDefects < cols.length ? parseFiniteNum(cols[idxDefects]) : null;
-      const def = defNum !== null && defNum >= 0 ? Math.trunc(defNum) : 0;
+      const brkRes = parseOptionalCsvNonNeg(cols, idxBreakdown, 'breakdown_min', rowNum, name);
+      const chgRes = parseOptionalCsvNonNeg(cols, idxChangeover, 'changeover_min', rowNum, name);
+      const defRes = parseOptionalCsvNonNeg(cols, idxDefects, 'defects', rowNum, name);
+      if (brkRes.error) { rowErrors.push(brkRes.error); continue; }
+      if (chgRes.error) { rowErrors.push(chgRes.error); continue; }
+      if (defRes.error) { rowErrors.push(defRes.error); continue; }
 
       const rawReason = idxReason >= 0 && idxReason < cols.length ? cols[idxReason].trim() : '';
       const downtimeReason = (!rawReason || /^none$/i.test(rawReason) || /^n\/a$/i.test(rawReason))
@@ -1138,11 +1199,17 @@
         name: name,
         cycleMin: ctMin,
         cycleSec: ctSec,
-        breakdownMin: brk,
-        changeoverMin: chg,
-        defects: def,
+        breakdownMin: brkRes.value,
+        changeoverMin: chgRes.value,
+        defects: Math.trunc(defRes.value),
         downtimeReason: downtimeReason
       });
+    }
+
+    if (rowErrors.length > 0) {
+      const summary = rowErrors.slice(0, 3).join(' ') +
+        (rowErrors.length > 3 ? ' (+' + (rowErrors.length - 3) + ' more error(s))' : '');
+      return { stations: [], error: summary };
     }
 
     if (stations.length === 0) {
