@@ -19,7 +19,7 @@
               <h1 class="brand-title">Line Diagnostic · Validation Suite</h1>
               <span class="status-pill">Offline Pure-JS Tests</span>
             </div>
-            <p class="brand-subtitle">OEE · Six Big Losses · Kanban · Little's Law · CSV Downtime Pareto · RPW · TOC</p>
+            <p class="brand-subtitle">OEE · Six Big Losses · Bottleneck · Kanban · Little's Law · CSV Downtime Pareto · RPW · TOC</p>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -245,7 +245,83 @@
           });
         })();
 
-        // 7. RPW Benchmark (Skill 06)
+        // 7. Bottleneck Finder Benchmark (Step 2)
+        (function () {
+          const res = Calc.computeBottleneck({
+            availableTimeSec: 27000,
+            demand: 600,
+            stations: [
+              { name: 'Station 1', cycleSec: 38 },
+              { name: 'Station 2', cycleSec: 42 },
+              { name: 'Station 3', cycleSec: 52 },
+              { name: 'Station 4', cycleSec: 40 },
+              { name: 'Station 5', cycleSec: 36 }
+            ]
+          });
+          const pass =
+            res.valid === true &&
+            Math.abs(res.taktSec - 45) < 1e-6 &&
+            res.bottleneckStationNumber === 3 &&
+            res.bottleneck.name === 'Station 3' &&
+            Math.abs(res.bottleneck.cycleSec - 52) < 1e-6 &&
+            Math.abs(res.bottleneck.utilPct - 115.5555556) < 0.1 &&
+            res.shiftCapacity === 519 &&
+            res.capacityGap === 81;
+
+          cases.push({
+            id: 'bottleneck-benchmark',
+            title: 'Bottleneck Finder Benchmark (27,000 s, demand 600, CT 38/42/52/40/36 s)',
+            pass: pass,
+            expected: 'Takt = 45 s, Bottleneck = Station 3 (52 s), Utilization = 115.6%, Shift Capacity = 519 units, Gap = 81 units',
+            actual: `Takt = ${res.taktSec.toFixed(1)} s, Bottleneck = ${res.bottleneck.name} (${res.bottleneck.cycleSec} s), Utilization = ${res.bottleneck.utilPct.toFixed(1)}%, Shift Capacity = ${res.shiftCapacity} units, Gap = ${res.capacityGap} units`,
+            trace: `Takt = 27000 / 600 = ${res.taktSec} s | Util = 52 / ${res.taktSec} = ${res.bottleneck.utilPct.toFixed(2)}% | Cap = floor(27000 / 52) = ${res.shiftCapacity} | Gap = 600 - ${res.shiftCapacity} = ${res.capacityGap}`
+          });
+        })();
+
+        // 8. Bottleneck CSV Seconds Conversion & Surplus Edge Case
+        (function () {
+          const csvText = [
+            'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+            'S1 Stamping Press,1.15,18,15,3,Die Jam & Tooling Setup',
+            'S2 CNC Drilling,1.55,22,10,5,Spindle Tool Breakage & Fixture Change',
+            'S3 Robotic Weld,1.2,5,0,2,Weld Tip Fouling Fault',
+            'S4 Deburr & Wash,0.95,0,0,1,None',
+            'S5 Final QC & Pack,1.1,0,0,3,None'
+          ].join('\n');
+          const parsed = Calc.parseStationCsv(csvText);
+          const sampleRes = Calc.computeBottleneck({
+            availableTimeSec: 27000,
+            demand: 320,
+            stations: parsed.stations
+          });
+          const surplusRes = Calc.computeBottleneck({
+            availableTimeSec: 27000,
+            demand: 200,
+            stations: parsed.stations
+          });
+          const pass =
+            !parsed.error &&
+            parsed.stations[0].cycleSec === 69 &&
+            sampleRes.bottleneck.name === 'S2 CNC Drilling' &&
+            sampleRes.bottleneck.cycleSec === 93 &&
+            Math.abs(sampleRes.taktSec - 84.375) < 1e-6 &&
+            sampleRes.shiftCapacity === 290 &&
+            sampleRes.capacityGap === 30 &&
+            surplusRes.shiftCapacity === 290 &&
+            surplusRes.capacityGap === -90 &&
+            surplusRes.shortfall === 0;
+
+          cases.push({
+            id: 'bottleneck-csv-integration',
+            title: 'Bottleneck CSV Cycle-Time Conversion (min -> s) & Surplus Edge Case',
+            pass: pass,
+            expected: 'S1=69s, Bottleneck=S2 CNC Drilling (93s), Cap=290, Gap=30 (@320) & Gap=-90 / Shortfall=0 (@200)',
+            actual: `S1=${parsed.stations[0] ? parsed.stations[0].cycleSec : 'n/a'}s, Bottleneck=${sampleRes.bottleneck.name} (${sampleRes.bottleneck.cycleSec}s), Cap=${sampleRes.shiftCapacity}, Gap@320=${sampleRes.capacityGap}, Gap@200=${surplusRes.capacityGap}`,
+            trace: `1.15m -> ${parsed.stations[0] ? parsed.stations[0].cycleSec : 'n/a'}s | 1.55m -> ${sampleRes.bottleneck.cycleSec}s | floor(27000 / 93) = ${sampleRes.shiftCapacity} units`
+          });
+        })();
+
+        // 9. RPW Benchmark (Skill 06)
         (function () {
           const tasks = [
             { id: 'T1', time: 14, preds: [] },
@@ -280,7 +356,7 @@
           });
         })();
 
-        // 8. TOC Throughput Accounting Benchmark (Skill 21)
+        // 10. TOC Throughput Accounting Benchmark (Skill 21)
         (function () {
           const res = Calc.computeTOC({
             bottleneckCapMin: 2400,

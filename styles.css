@@ -522,10 +522,12 @@ code {
 .text-slate-700 { color: var(--slate-700); }
 .text-slate-800 { color: var(--slate-800); }
 .text-slate-900 { color: var(--slate-900); }
+.text-emerald-300 { color: var(--emerald-300); }
 .text-emerald-700 { color: var(--emerald-700); }
 .text-emerald-800 { color: var(--emerald-800); }
 .text-emerald-900 { color: var(--emerald-900); }
 .text-emerald-950 { color: var(--emerald-950); }
+.text-rose-300 { color: var(--rose-300); }
 .text-rose-600 { color: var(--rose-600); }
 .text-rose-700 { color: var(--rose-700); }
 .text-rose-800 { color: var(--rose-800); }
@@ -589,8 +591,10 @@ code {
 }
 
 .w-14 { width: 3.5rem; }
+.w-16 { width: 4.25rem; }
 .w-20 { width: 5rem; }
 .w-24 { width: 6rem; }
+.w-32 { width: 8rem; }
 .w-full { width: 100%; }
 
 .textarea-csv {

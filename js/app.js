@@ -35,11 +35,13 @@
         startupRejects: null,
         productionRejects: null
       },
+      bnAvailableSec: 27000,
       shiftDemand: 320,
       stations: [
         {
           name: 'S1 Stamping Press',
           cycleMin: 1.15,
+          cycleSec: 69,
           breakdownMin: 18,
           changeoverMin: 15,
           defects: 3,
@@ -48,6 +50,7 @@
         {
           name: 'S2 CNC Drilling',
           cycleMin: 1.55,
+          cycleSec: 93,
           breakdownMin: 22,
           changeoverMin: 10,
           defects: 5,
@@ -56,6 +59,7 @@
         {
           name: 'S3 Robotic Weld',
           cycleMin: 1.20,
+          cycleSec: 72,
           breakdownMin: 5,
           changeoverMin: 0,
           defects: 2,
@@ -64,6 +68,7 @@
         {
           name: 'S4 Deburr & Wash',
           cycleMin: 0.95,
+          cycleSec: 57,
           breakdownMin: 0,
           changeoverMin: 0,
           defects: 1,
@@ -72,6 +77,7 @@
         {
           name: 'S5 Final QC & Pack',
           cycleMin: 1.10,
+          cycleSec: 66,
           breakdownMin: 0,
           changeoverMin: 0,
           defects: 3,
@@ -127,15 +133,23 @@
     }
 
     parsed.stations = parsed.stations.map(function (s) {
-      if (s && s.downtimeReason === undefined) {
-        const matchedReason = defaultReasonByName.get(s.name);
-        return Object.assign({}, s, {
-          downtimeReason: matchedReason !== undefined ? matchedReason : 'None'
-        });
+      const next = Object.assign({}, s);
+      if (next.downtimeReason === undefined) {
+        const matchedReason = defaultReasonByName.get(next.name);
+        next.downtimeReason = matchedReason !== undefined ? matchedReason : 'None';
       }
-      return s;
+      if (typeof next.cycleSec !== 'number' && typeof next.cycleMin === 'number') {
+        next.cycleSec = Math.round(next.cycleMin * 60 * 1e6) / 1e6;
+      }
+      if (typeof next.cycleMin !== 'number' && typeof next.cycleSec === 'number') {
+        next.cycleMin = next.cycleSec / 60;
+      }
+      return next;
     });
 
+    if (typeof parsed.bnAvailableSec !== 'number' || parsed.bnAvailableSec <= 0) {
+      parsed.bnAvailableSec = def.bnAvailableSec;
+    }
     if (typeof parsed.shiftDemand !== 'number') {
       parsed.shiftDemand = def.shiftDemand;
     }
@@ -362,7 +376,11 @@
 
   function renderAll() {
     const oeeRes = Calc.computeOEE(state.oee);
-    const bnRes = Calc.computeBottleneck(state.stations, oeeRes.plannedTime, state.shiftDemand);
+    const bnRes = Calc.computeBottleneck({
+      availableTimeSec: state.bnAvailableSec,
+      demand: state.shiftDemand,
+      stations: state.stations
+    });
     const rpwRes = Calc.computeRPW(state.rpwTasks, state.rpwTaktSec);
     const tocRes = Calc.computeTOC(state.toc);
 
@@ -373,7 +391,7 @@
 
     document.getElementById('kpi-bn').textContent = bnRes.bottleneck.name;
     document.getElementById('kpi-bn-sub').textContent =
-      `${bnRes.bottleneck.cycleMin.toFixed(2)}m vs ${bnRes.taktMin.toFixed(2)}m Takt (${bnRes.bottleneck.utilPct.toFixed(0)}%)`;
+      `${bnRes.bottleneck.cycleSec.toFixed(1)}s vs ${bnRes.taktSec.toFixed(1)}s Takt (${bnRes.bottleneck.utilPct.toFixed(1)}%)`;
 
     document.getElementById('kpi-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
     document.getElementById('kpi-eff-sub').textContent =
@@ -386,7 +404,7 @@
     // 2. Tabs & Print
     renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes);
     renderOEE(oeeRes);
-    renderBottleneck(bnRes, oeeRes.plannedTime);
+    renderBottleneck(bnRes);
     renderRPW(rpwRes);
     renderTOC(tocRes);
     renderDataTab();
@@ -399,14 +417,14 @@
   function renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes) {
     const findings = [];
 
-    if (bnRes.bottleneck.cycleMin > bnRes.taktMin) {
+    if (bnRes.bottleneck.cycleSec > bnRes.taktSec) {
       findings.push({
         severity: 'CRITICAL',
         badgeClass: 'badge-critical',
         title: `Constraint Overload at ${bnRes.bottleneck.name}`,
-        evidence: `Cycle time ${bnRes.bottleneck.cycleMin.toFixed(2)} min exceeds Takt ${bnRes.taktMin.toFixed(2)} min (${bnRes.bottleneck.utilPct.toFixed(1)}% load). Max shift output is ${Math.floor(bnRes.lineCap)} units vs. ${state.shiftDemand} demand.`,
-        whatsHappening: 'This station paces the entire line. Every minute lost here permanently reduces shift throughput.',
-        doNext: `Exploit ${bnRes.bottleneck.name} first: cut its ${bnRes.bottleneck.breakdownMin} min breakdowns and offload non-value elements to under-utilized stations.`,
+        evidence: `Cycle time ${bnRes.bottleneck.cycleSec.toFixed(1)} s (${bnRes.bottleneck.cycleMin.toFixed(2)} min) exceeds Takt ${bnRes.taktSec.toFixed(1)} s (${bnRes.bottleneck.utilPct.toFixed(1)}% load). Max shift output is ${bnRes.shiftCapacity} units vs. ${state.shiftDemand} demand.`,
+        whatsHappening: 'This station paces the entire line. Every second lost here permanently reduces shift throughput.',
+        doNext: `Exploit ${bnRes.bottleneck.name} first: cut its ${bnRes.bottleneck.breakdownMin || 0} min breakdowns and offload non-value elements to under-utilized stations.`,
         doNot: 'Do not speed up upstream non-bottleneck stations—that will only inflate WIP piles without adding a single finished unit.',
         gain: `Up to +${Math.ceil(bnRes.shortfall)} units/shift once cycle time matches Takt.`
       });
@@ -738,49 +756,167 @@
   // TAB 3: BOTTLENECK FINDER
   // ===========================================================================
 
-  function renderBottleneck(bnRes, plannedTime) {
+  function buildBottleneckStatusBadge(isBn, overTakt) {
+    if (isBn) return '<span class="badge badge-bn">BOTTLENECK</span>';
+    if (overTakt) return '<span class="badge badge-over-takt">OVER TAKT</span>';
+    return '<span class="badge badge-ok">OK</span>';
+  }
+
+  function renderBottleneck(bnRes) {
+    setInputValueSafe('bn-available-sec', state.bnAvailableSec);
     setInputValueSafe('bn-demand', state.shiftDemand);
-    document.getElementById('bn-takt-display').textContent =
-      `${bnRes.taktMin.toFixed(3)} min (${(bnRes.taktMin * 60).toFixed(1)} s)`;
 
+    // 1. Bottleneck KPI Cards
+    document.getElementById('bn-val-takt').textContent = bnRes.taktSec.toFixed(1) + ' s';
+    document.getElementById('bn-val-takt-sub').textContent =
+      `${bnRes.taktMin.toFixed(3)} min/unit`;
+
+    document.getElementById('bn-val-station').textContent = bnRes.bottleneck.name;
+    const tieLabel = bnRes.tiedBottlenecks && bnRes.tiedBottlenecks.length > 1
+      ? ` (tie ×${bnRes.tiedBottlenecks.length})`
+      : '';
+    document.getElementById('bn-val-station-ct').textContent =
+      `${bnRes.bottleneck.cycleSec.toFixed(1)} s (${bnRes.bottleneck.cycleMin.toFixed(2)} m)${tieLabel}`;
+
+    const utilEl = document.getElementById('bn-val-util');
+    utilEl.textContent = bnRes.bottleneck.utilPct.toFixed(1) + '%';
+    utilEl.className = 'kpi-value-sm tabular-nums ' +
+      (bnRes.bottleneck.utilPct > 100 ? 'text-rose-700' : 'text-emerald-700');
+    document.getElementById('bn-val-util-sub').textContent =
+      bnRes.bottleneck.utilPct > 100 ? 'Exceeds Takt (>100%)' : 'Within Takt';
+
+    document.getElementById('bn-val-cap').textContent = `${bnRes.shiftCapacity} units`;
+    const gapEl = document.getElementById('bn-val-gap');
+    if (bnRes.capacityGap > 0) {
+      gapEl.textContent = `Gap: ${bnRes.capacityGap} units short`;
+      gapEl.className = 'kpi-sub font-mono tabular-nums text-rose-300';
+    } else if (bnRes.capacityGap < 0) {
+      gapEl.textContent = `Surplus: ${Math.abs(bnRes.capacityGap)} units`;
+      gapEl.className = 'kpi-sub font-mono tabular-nums text-emerald-300';
+    } else {
+      gapEl.textContent = 'Gap: 0 units (Balanced)';
+      gapEl.className = 'kpi-sub font-mono tabular-nums text-slate-300';
+    }
+
+    // 2. Station Table (patch in place if user is actively typing in a row to keep focus)
     const tbody = document.getElementById('bn-station-tbody');
-    tbody.innerHTML = bnRes.rows.map(function (r, idx) {
-      const isBn = r.name === bnRes.bottleneck.name;
-      const overTakt = r.cycleMin > bnRes.taktMin;
-      return `
-        <tr class="${isBn ? 'row-bottleneck' : ''}">
-          <td class="font-medium text-slate-900">${escapeHtml(r.name)}</td>
-          <td>
-            <input type="number" min="0.1" step="0.05" value="${r.cycleMin}" data-st-idx="${idx}" class="bn-ct-input input-sm w-20" />
-          </td>
-          <td class="font-mono tabular-nums ${overTakt ? 'font-bold text-rose-700' : 'text-slate-700'}">${r.utilPct.toFixed(1)}%</td>
-          <td>
-            ${isBn ? '<span class="badge badge-bn">BOTTLENECK</span>'
-              : overTakt ? '<span class="badge badge-over-takt">OVER TAKT</span>'
-              : '<span class="badge badge-ok">OK</span>'}
-          </td>
-        </tr>
-      `;
-    }).join('');
+    const editingInTable = document.activeElement && tbody.contains(document.activeElement);
+    const existingRows = tbody.querySelectorAll('tr[data-bn-row]');
+    const isBnRow = function (idx, r) {
+      return idx === bnRes.bottleneckIndex ||
+        (bnRes.bottleneck.cycleSec > 0 && Math.abs(r.cycleSec - bnRes.bottleneck.cycleSec) < 1e-9);
+    };
 
-    tbody.querySelectorAll('.bn-ct-input').forEach(function (inp) {
-      inp.addEventListener('change', function () {
-        const i = Number(inp.dataset.stIdx);
-        const val = Calc.parseFiniteNum(inp.value);
-        if (val !== null && val > 0) {
-          state.stations[i].cycleMin = val;
-          renderAll();
-        }
+    if (editingInTable && existingRows.length === bnRes.rows.length) {
+      bnRes.rows.forEach(function (r, idx) {
+        const tr = existingRows[idx];
+        const isBn = isBnRow(idx, r);
+        tr.className = isBn ? 'row-bottleneck' : '';
+        const utilCell = tr.querySelector('.bn-row-util');
+        utilCell.textContent = r.utilPct.toFixed(1) + '%';
+        utilCell.className = 'bn-row-util font-mono tabular-nums ' +
+          (r.overTakt ? 'font-bold text-rose-700' : 'text-slate-700');
+        tr.querySelector('.bn-row-cap').textContent = String(r.capPerShift);
+        tr.querySelector('.bn-row-status').innerHTML = buildBottleneckStatusBadge(isBn, r.overTakt);
       });
-    });
+    } else {
+      tbody.innerHTML = bnRes.rows.map(function (r, idx) {
+        const isBn = isBnRow(idx, r);
+        return `
+          <tr data-bn-row="${idx}" class="${isBn ? 'row-bottleneck' : ''}">
+            <td>
+              <input type="text" value="${escapeHtml(r.name)}" data-st-idx="${idx}" aria-label="Station ${idx + 1} name" class="bn-name-input input-sm w-32 font-sans" />
+            </td>
+            <td>
+              <input type="number" min="0.1" step="1" value="${r.cycleSec}" data-st-idx="${idx}" aria-label="Station ${idx + 1} cycle time seconds" class="bn-ct-input input-sm w-16" />
+            </td>
+            <td class="bn-row-util font-mono tabular-nums ${r.overTakt ? 'font-bold text-rose-700' : 'text-slate-700'}">${r.utilPct.toFixed(1)}%</td>
+            <td class="bn-row-cap font-mono tabular-nums text-slate-700">${r.capPerShift}</td>
+            <td class="bn-row-status">${buildBottleneckStatusBadge(isBn, r.overTakt)}</td>
+            <td style="text-align:right;">
+              <button type="button" data-bn-del="${idx}" class="rpw-del-btn" title="Remove station">×</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
 
-    document.getElementById('bn-math-panel').textContent = [
-      `Takt Time               = Planned Time / Shift Demand = ${plannedTime.toFixed(1)} min / ${state.shiftDemand} units = ${bnRes.taktMin.toFixed(3)} min/unit (${(bnRes.taktMin * 60).toFixed(1)} sec)`,
-      `Bottleneck Station      = argmax(Cycle Time) = ${bnRes.bottleneck.name} at ${bnRes.bottleneck.cycleMin.toFixed(2)} min/unit`,
-      `Bottleneck Utilization  = (CT / Takt) × 100% = (${bnRes.bottleneck.cycleMin.toFixed(2)} / ${bnRes.taktMin.toFixed(3)}) × 100% = ${bnRes.bottleneck.utilPct.toFixed(1)}%`,
-      `Max Line Capacity       = Planned Time / Bottleneck CT = ${plannedTime.toFixed(1)} / ${bnRes.bottleneck.cycleMin.toFixed(2)} = ${bnRes.lineCap.toFixed(1)} units/shift`,
-      `Shift Capacity Gap      = max(0, Demand − Max Line Cap) = ${bnRes.shortfall.toFixed(1)} units/shift`
-    ].join('\n');
+      tbody.querySelectorAll('.bn-name-input').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          const i = Number(inp.dataset.stIdx);
+          const trimmed = inp.value.trim();
+          state.stations[i].name = trimmed || ('Station ' + (i + 1));
+          renderAll();
+        });
+      });
+
+      tbody.querySelectorAll('.bn-ct-input').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          const i = Number(inp.dataset.stIdx);
+          const val = Calc.parseFiniteNum(inp.value);
+          if (val !== null && val > 0) {
+            state.stations[i].cycleSec = val;
+            state.stations[i].cycleMin = val / 60;
+            renderAll();
+          }
+        });
+      });
+
+      tbody.querySelectorAll('[data-bn-del]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (state.stations.length <= 1) {
+            showToast('Keep at least 1 station.');
+            return;
+          }
+          const i = Number(btn.dataset.bnDel);
+          state.stations.splice(i, 1);
+          renderAll();
+        });
+      });
+    }
+
+    // 3. "Show the math" Panel with Substituted Numbers
+    const bnPctExact = bnRes.taktSec > 0 ? (bnRes.bottleneck.cycleSec / bnRes.taktSec) * 100 : 0;
+    const mathLines = [
+      `Takt Time       = Available Time / Demand = ${bnRes.availableTimeSec.toLocaleString()} s / ${bnRes.demand} units = ${bnRes.taktSec.toFixed(2)} s/unit (${bnRes.taktMin.toFixed(3)} min/unit)`,
+      `Bottleneck      = max(Cycle Time) = ${bnRes.bottleneck.name} (Station #${bnRes.bottleneckStationNumber}) at ${bnRes.bottleneck.cycleSec.toFixed(1)} s/unit`,
+      `Utilization     = Cycle Time / Takt = ${bnRes.bottleneck.cycleSec.toFixed(1)} / ${bnRes.taktSec.toFixed(2)} = ${bnPctExact.toFixed(1)}%`,
+      `Shift Capacity  = floor(Available Time / Bottleneck CT) = floor(${bnRes.availableTimeSec.toLocaleString()} / ${bnRes.bottleneck.cycleSec.toFixed(1)}) = ${bnRes.shiftCapacity} units (raw: ${bnRes.rawShiftCapacity.toFixed(2)})`,
+      `Capacity Gap    = Demand - Shift Capacity = ${bnRes.demand} - ${bnRes.shiftCapacity} = ${bnRes.capacityGap} units${bnRes.capacityGap < 0 ? ' (' + Math.abs(bnRes.capacityGap) + ' units surplus)' : ''}`,
+      '',
+      'Per-Station Utilization & Shift Capacity:'
+    ];
+    bnRes.rows.forEach(function (r, idx) {
+      const marker = isBnRow(idx, r) ? ' [BOTTLENECK]' : r.overTakt ? ' [OVER TAKT]' : '';
+      mathLines.push(
+        `  ${idx + 1}. ${r.name}: ${r.cycleSec.toFixed(1)} s / ${bnRes.taktSec.toFixed(2)} s = ${r.utilPct.toFixed(1)}% | Cap = ${r.capPerShift} units${marker}`
+      );
+    });
+    document.getElementById('bn-math-panel').textContent = mathLines.join('\n');
+
+    // 4. Bar Chart with Bottleneck Highlight & Horizontal Takt Line
+    const bnTaktRulePlugin = {
+      id: 'bnTaktRule',
+      afterDatasetsDraw: function (chart) {
+        if (!(bnRes.taktSec > 0)) return;
+        const yScale = chart.scales && chart.scales.y;
+        const area = chart.chartArea;
+        if (!yScale || !area) return;
+        const yPx = yScale.getPixelForValue(bnRes.taktSec);
+        if (yPx < area.top - 2 || yPx > area.bottom + 2) return;
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#2563eb';
+        ctx.moveTo(area.left, yPx);
+        ctx.lineTo(area.right, yPx);
+        ctx.stroke();
+        ctx.restore();
+      }
+    };
+
+    const yMax = Math.max(bnRes.taktSec, bnRes.bottleneck.cycleSec, 1);
 
     destroyChart(chartBn);
     chartBn = new Chart(document.getElementById('chart-bn'), {
@@ -789,30 +925,59 @@
         labels: bnRes.rows.map(function (r) { return r.name; }),
         datasets: [
           {
-            label: 'Station Cycle Time (min)',
-            data: bnRes.rows.map(function (r) { return r.cycleMin; }),
-            backgroundColor: bnRes.rows.map(function (r) {
-              return r.name === bnRes.bottleneck.name ? '#e11d48'
-                : r.cycleMin > bnRes.taktMin ? '#f59e0b' : '#0f172a';
+            label: 'Station Cycle Time (s)',
+            data: bnRes.rows.map(function (r) { return Number(r.cycleSec.toFixed(2)); }),
+            backgroundColor: bnRes.rows.map(function (r, idx) {
+              return isBnRow(idx, r) ? '#e11d48'
+                : r.overTakt ? '#f59e0b' : '#0f172a';
+            }),
+            borderColor: bnRes.rows.map(function (r, idx) {
+              return isBnRow(idx, r) ? '#9f1239'
+                : r.overTakt ? '#b45309' : '#0f172a';
+            }),
+            borderWidth: bnRes.rows.map(function (r, idx) {
+              return isBnRow(idx, r) ? 2 : 0;
             }),
             borderRadius: 6
           },
           {
             type: 'line',
-            label: `Takt Time (${bnRes.taktMin.toFixed(2)} min)`,
-            data: bnRes.rows.map(function () { return Number(bnRes.taktMin.toFixed(3)); }),
+            label: `Takt Line (${bnRes.taktSec.toFixed(1)} s)`,
+            data: bnRes.rows.map(function () { return Number(bnRes.taktSec.toFixed(2)); }),
             borderColor: '#2563eb',
-            borderWidth: 2,
+            backgroundColor: '#2563eb',
+            borderWidth: 0,
             borderDash: [6, 4],
-            pointRadius: 0
+            pointRadius: 0,
+            pointHoverRadius: 4
           }
         ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        scales: { y: { beginAtZero: true, title: { display: true, text: 'Minutes / Unit' } } }
-      }
+        plugins: {
+          tooltip: {
+            callbacks: {
+              afterLabel: function (ctx) {
+                if (ctx.datasetIndex !== 0) return '';
+                const row = bnRes.rows[ctx.dataIndex];
+                if (!row) return '';
+                const tag = isBnRow(ctx.dataIndex, row) ? ' · BOTTLENECK' : '';
+                return `Util: ${row.utilPct.toFixed(1)}% · Cap: ${row.capPerShift} u${tag}`;
+              }
+            }
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true,
+            suggestedMax: Math.ceil(yMax * 1.15),
+            title: { display: true, text: 'Seconds / Unit' }
+          }
+        }
+      },
+      plugins: [bnTaktRulePlugin]
     });
   }
 
@@ -1083,22 +1248,31 @@
     document.getElementById('csv-paste-area').value = csvLines.join('\n');
   }
 
+  function applyParsedStations(stations, syncOeeTotals) {
+    state.stations = stations;
+    if (syncOeeTotals) {
+      state.oee.breakdownMin = stations.reduce(function (a, s) { return a + s.breakdownMin; }, 0);
+      state.oee.changeoverMin = stations.reduce(function (a, s) { return a + s.changeoverMin; }, 0);
+      state.oee.defects = stations.reduce(function (a, s) { return a + s.defects; }, 0);
+    }
+    renderAll();
+  }
+
   function applyCsvText(text) {
     const result = Calc.parseStationCsv(text);
     if (result.error) {
       showToast(result.error);
       return;
     }
-    state.stations = result.stations;
-    state.oee.breakdownMin = result.stations.reduce(function (a, s) { return a + s.breakdownMin; }, 0);
-    state.oee.changeoverMin = result.stations.reduce(function (a, s) { return a + s.changeoverMin; }, 0);
-    state.oee.defects = result.stations.reduce(function (a, s) { return a + s.defects; }, 0);
-    renderAll();
+    applyParsedStations(result.stations, true);
     showToast(`Imported ${result.stations.length} stations and updated OEE totals.`);
   }
 
-  function fetchSampleCsvAndApply(isReset) {
-    if (typeof fetch !== 'function') return;
+  function fetchSampleCsvAndApply(isReset, syncOeeTotals, onDone) {
+    if (typeof fetch !== 'function') {
+      if (onDone) onDone(false);
+      return;
+    }
     fetch(SAMPLE_CSV_URL)
       .then(function (resp) {
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
@@ -1106,18 +1280,19 @@
       })
       .then(function (csvText) {
         const parsed = Calc.parseStationCsv(csvText);
-        if (parsed.error || !parsed.stations.length) return;
-        // Only apply on startup if state is still unmodified default, or always on explicit reset
+        if (parsed.error || !parsed.stations.length) {
+          if (onDone) onDone(false);
+          return;
+        }
+        // Only apply on startup if state is still unmodified default, or always on explicit load/reset
         if (isReset || isUnmodifiedDefaultState(state)) {
-          state.stations = parsed.stations;
-          state.oee.breakdownMin = parsed.stations.reduce(function (a, s) { return a + s.breakdownMin; }, 0);
-          state.oee.changeoverMin = parsed.stations.reduce(function (a, s) { return a + s.changeoverMin; }, 0);
-          state.oee.defects = parsed.stations.reduce(function (a, s) { return a + s.defects; }, 0);
-          renderAll();
+          applyParsedStations(parsed.stations, syncOeeTotals);
+          if (onDone) onDone(true, parsed.stations.length);
         }
       })
       .catch(function () {
         /* Offline or file:// fallback: pre-populated getDefaultState() remains active */
+        if (onDone) onDone(false);
       });
   }
 
@@ -1227,7 +1402,7 @@
     document.getElementById('print-findings').innerHTML = document.getElementById('diagnosis-list').innerHTML;
     document.getElementById('print-oee-summary').textContent =
       `Planned: ${oeeRes.plannedTime}m | Run: ${oeeRes.runTime}m | A=${(oeeRes.A * 100).toFixed(1)}% P=${(oeeRes.P * 100).toFixed(1)}% Q=${(oeeRes.Q * 100).toFixed(1)}%\n` +
-      `Takt: ${bnRes.taktMin.toFixed(2)}m | Bottleneck CT: ${bnRes.bottleneck.cycleMin.toFixed(2)}m | Cap: ${Math.floor(bnRes.lineCap)} u/shift`;
+      `Takt: ${bnRes.taktSec.toFixed(1)}s (${bnRes.taktMin.toFixed(2)}m) | Bottleneck CT: ${bnRes.bottleneck.cycleSec.toFixed(1)}s | Cap: ${bnRes.shiftCapacity} u/shift`;
   }
 
   // ===========================================================================
@@ -1300,13 +1475,47 @@
     });
   });
 
-  // Bottleneck demand
+  // Bottleneck available time, demand, add station, & sample CSV load
+  document.getElementById('bn-available-sec').addEventListener('input', function (e) {
+    const v = Calc.parseFiniteNum(e.target.value);
+    if (v !== null && v > 0) {
+      state.bnAvailableSec = v;
+      renderAll();
+    }
+  });
+
   document.getElementById('bn-demand').addEventListener('input', function (e) {
     const v = Calc.parseFiniteNum(e.target.value);
     if (v !== null && v > 0) {
       state.shiftDemand = Math.trunc(v);
       renderAll();
     }
+  });
+
+  document.getElementById('btn-bn-add').addEventListener('click', function () {
+    const nextNum = state.stations.length + 1;
+    state.stations.push({
+      name: 'Station ' + nextNum,
+      cycleSec: 45,
+      cycleMin: 0.75,
+      breakdownMin: 0,
+      changeoverMin: 0,
+      defects: 0,
+      downtimeReason: 'None'
+    });
+    renderAll();
+    showToast('Added Station ' + nextNum + ' (45 s).');
+  });
+
+  document.getElementById('btn-bn-load-csv').addEventListener('click', function () {
+    fetchSampleCsvAndApply(true, false, function (ok, count) {
+      if (ok) {
+        showToast(`Loaded ${count} station cycle times from sample CSV.`);
+      } else {
+        applyParsedStations(getDefaultState().stations, false);
+        showToast('Loaded default 5-station sample cycle times.');
+      }
+    });
   });
 
   // RPW takt & add task
@@ -1375,7 +1584,7 @@
   document.getElementById('btn-reset-sample').addEventListener('click', function () {
     state = getDefaultState();
     renderAll();
-    fetchSampleCsvAndApply(true);
+    fetchSampleCsvAndApply(true, true);
     showToast('Reset to 5-station automotive sample dataset.');
   });
 
@@ -1393,7 +1602,7 @@
     renderTriage();
     renderAll();
     if (isUnmodifiedDefaultState(state)) {
-      fetchSampleCsvAndApply(false);
+      fetchSampleCsvAndApply(false, true);
     }
   });
 

@@ -542,30 +542,163 @@
   // ===========================================================================
 
   /**
-   * Compute station capacities, Takt time, line bottleneck, and shift shortfall.
+   * Normalize a station entry into canonical seconds & minutes cycle-time fields
+   * while preserving any existing station metadata (breakdowns, defects, reason).
    *
-   * @param {Array<Object>} stations
-   * @param {number} plannedTime
-   * @param {number} demand
+   * @param {Object|number} raw
+   * @param {number} idx
    * @returns {Object}
    */
-  function computeBottleneck(stations, plannedTime, demand) {
-    const list = Array.isArray(stations) ? stations : [];
-    const taktMin = demand > 0 ? plannedTime / demand : 0;
-    const rows = list.map(function (s) {
-      const capPerShift = s.cycleMin > 0 ? plannedTime / s.cycleMin : 0;
-      const utilPct = taktMin > 0 ? (s.cycleMin / taktMin) * 100 : 0;
-      return Object.assign({}, s, { capPerShift: capPerShift, utilPct: utilPct });
-    });
-
-    let bottleneck = rows[0] || { name: 'None', cycleMin: 0, capPerShift: 0, utilPct: 0 };
-    for (let i = 0; i < rows.length; i++) {
-      if (rows[i].cycleMin > bottleneck.cycleMin) bottleneck = rows[i];
+  function normalizeBottleneckStation(raw, idx) {
+    const stationNumber = idx + 1;
+    if (typeof raw === 'number') {
+      const sec = Number.isFinite(raw) && raw > 0 ? raw : 0;
+      return {
+        stationNumber: stationNumber,
+        name: 'Station ' + stationNumber,
+        cycleSec: sec,
+        cycleMin: sec / 60
+      };
     }
 
-    const lineCap = bottleneck.cycleMin > 0 ? plannedTime / bottleneck.cycleMin : 0;
-    const shortfall = Math.max(0, demand - lineCap);
-    return { taktMin: taktMin, rows: rows, bottleneck: bottleneck, lineCap: lineCap, shortfall: shortfall };
+    const s = raw && typeof raw === 'object' ? raw : {};
+    const name = s.name !== undefined && String(s.name).trim() !== ''
+      ? String(s.name).trim()
+      : 'Station ' + stationNumber;
+
+    let cycleSec = 0;
+    const rawSec = parseFiniteNum(s.cycleSec !== undefined ? s.cycleSec : s.cycleTimeSec);
+    const rawMin = parseFiniteNum(s.cycleMin !== undefined ? s.cycleMin : s.cycleTimeMin);
+    if (rawSec !== null && rawSec > 0) {
+      cycleSec = rawSec;
+    } else if (rawMin !== null && rawMin > 0) {
+      cycleSec = Math.round(rawMin * 60 * 1e6) / 1e6;
+    }
+
+    return Object.assign({}, s, {
+      stationNumber: stationNumber,
+      name: name,
+      cycleSec: cycleSec,
+      cycleMin: cycleSec / 60
+    });
+  }
+
+  /**
+   * Compute station capacities, Takt time, line bottleneck, utilization,
+   * shift capacity, and capacity gap.
+   *
+   * Primary Step-2 object signature:
+   *   computeBottleneck({ availableTimeSec, demand, stations })
+   * Legacy positional signature (kept for backward compatibility):
+   *   computeBottleneck(stations, plannedTimeMin, demand)
+   *
+   * Formulas:
+   *   Takt Time       = Available Time / Demand
+   *   Utilization     = Cycle Time / Takt Time
+   *   Bottleneck      = station with longest Cycle Time
+   *   Shift Capacity  = floor(Available Time / Bottleneck Cycle Time)
+   *   Capacity Gap    = Demand - Shift Capacity
+   *
+   * @param {Object|Array<Object>} inputOrStations
+   * @param {number} [legacyPlannedMin]
+   * @param {number} [legacyDemand]
+   * @returns {Object}
+   */
+  function computeBottleneck(inputOrStations, legacyPlannedMin, legacyDemand) {
+    let availableTimeSec = 0;
+    let demand = 0;
+    let rawStations = [];
+
+    if (Array.isArray(inputOrStations)) {
+      rawStations = inputOrStations;
+      const planMin = parseFiniteNum(legacyPlannedMin);
+      availableTimeSec = planMin !== null && planMin > 0 ? Math.round(planMin * 60 * 1e6) / 1e6 : 0;
+      const dem = parseFiniteNum(legacyDemand);
+      demand = dem !== null && dem > 0 ? dem : 0;
+    } else {
+      const cfg = inputOrStations && typeof inputOrStations === 'object' ? inputOrStations : {};
+      rawStations = Array.isArray(cfg.stations) ? cfg.stations : [];
+      const secArg = parseFiniteNum(
+        cfg.availableTimeSec !== undefined ? cfg.availableTimeSec : cfg.availableSec
+      );
+      const minArg = parseFiniteNum(cfg.availableTimeMin);
+      if (secArg !== null && secArg > 0) {
+        availableTimeSec = secArg;
+      } else if (minArg !== null && minArg > 0) {
+        availableTimeSec = Math.round(minArg * 60 * 1e6) / 1e6;
+      }
+      const dem = parseFiniteNum(cfg.demand);
+      demand = dem !== null && dem > 0 ? dem : 0;
+    }
+
+    const normalized = rawStations.map(normalizeBottleneckStation);
+    const taktSec = (availableTimeSec > 0 && demand > 0) ? availableTimeSec / demand : 0;
+    const taktMin = taktSec / 60;
+
+    const rows = normalized.map(function (s) {
+      const rawCapPerShift = (s.cycleSec > 0 && availableTimeSec > 0) ? availableTimeSec / s.cycleSec : 0;
+      const capPerShift = rawCapPerShift > 0 ? Math.floor(rawCapPerShift + 1e-9) : 0;
+      const utilization = taktSec > 0 ? s.cycleSec / taktSec : 0;
+      const utilPct = utilization * 100;
+      const overTakt = taktSec > 0 && s.cycleSec > taktSec;
+      return Object.assign({}, s, {
+        rawCapPerShift: rawCapPerShift,
+        capPerShift: capPerShift,
+        utilization: utilization,
+        utilPct: utilPct,
+        overTakt: overTakt
+      });
+    });
+
+    let bottleneck = rows[0] || {
+      stationNumber: 0,
+      name: 'None',
+      cycleSec: 0,
+      cycleMin: 0,
+      rawCapPerShift: 0,
+      capPerShift: 0,
+      utilization: 0,
+      utilPct: 0,
+      overTakt: false
+    };
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i].cycleSec > bottleneck.cycleSec) {
+        bottleneck = rows[i];
+      }
+    }
+
+    const tiedBottlenecks = bottleneck.cycleSec > 0
+      ? rows.filter(function (r) { return Math.abs(r.cycleSec - bottleneck.cycleSec) < 1e-9; })
+      : [];
+
+    const rawShiftCapacity = (bottleneck.cycleSec > 0 && availableTimeSec > 0)
+      ? availableTimeSec / bottleneck.cycleSec
+      : 0;
+    const shiftCapacity = rawShiftCapacity > 0 ? Math.floor(rawShiftCapacity + 1e-9) : 0;
+    const capacityGap = demand - shiftCapacity;
+    const rawCapacityGap = demand - rawShiftCapacity;
+    const shortfall = Math.max(0, capacityGap);
+    const valid = rows.length > 0 && availableTimeSec > 0 && demand > 0 && bottleneck.cycleSec > 0;
+
+    return {
+      valid: valid,
+      availableTimeSec: availableTimeSec,
+      availableTimeMin: availableTimeSec / 60,
+      demand: demand,
+      taktSec: taktSec,
+      taktMin: taktMin,
+      rows: rows,
+      bottleneck: bottleneck,
+      bottleneckIndex: bottleneck.stationNumber > 0 ? bottleneck.stationNumber - 1 : -1,
+      bottleneckStationNumber: bottleneck.stationNumber,
+      tiedBottlenecks: tiedBottlenecks,
+      rawShiftCapacity: rawShiftCapacity,
+      shiftCapacity: shiftCapacity,
+      capacityGap: capacityGap,
+      rawCapacityGap: rawCapacityGap,
+      lineCap: rawShiftCapacity,
+      shortfall: shortfall
+    };
   }
 
   /**
@@ -821,32 +954,44 @@
     }
 
     let idxStation = findHeaderIndex(['station', 'station_name', 'name']);
-    let idxCycle = findHeaderIndex(['cycle_time_min', 'cycle_min', 'cycle_time']);
+    let idxCycleMin = findHeaderIndex(['cycle_time_min', 'cycle_min', 'cycle_time']);
+    let idxCycleSec = findHeaderIndex(['cycle_time_sec', 'cycle_sec', 'cycle_seconds', 'cycle_time_s']);
     let idxBreakdown = findHeaderIndex(['breakdown_min', 'breakdowns_min', 'breakdown']);
     let idxChangeover = findHeaderIndex(['changeover_min', 'changeovers_min', 'changeover']);
     let idxDefects = findHeaderIndex(['defects', 'defect_count']);
     let idxReason = findHeaderIndex(['downtime_reason', 'reason']);
 
-    const headerMatched = idxStation !== -1 && idxCycle !== -1;
+    const hasCycleCol = idxCycleMin !== -1 || idxCycleSec !== -1;
+    const headerMatched = idxStation !== -1 && hasCycleCol;
     if (!headerMatched) {
       // Positional fallback (0..4, optional 5) for legacy header aliases
       idxStation = 0;
-      idxCycle = 1;
+      idxCycleMin = 1;
+      idxCycleSec = -1;
       idxBreakdown = 2;
       idxChangeover = 3;
       idxDefects = 4;
       idxReason = headers.length > 5 ? 5 : -1;
     }
 
+    const maxRequiredIdx = Math.max(idxStation, idxCycleMin !== -1 ? idxCycleMin : idxCycleSec);
     const stations = [];
     for (let r = 1; r < rows.length; r++) {
       const cols = rows[r];
       if (!headerMatched && cols.length < 5) continue;
-      if (headerMatched && cols.length <= Math.max(idxStation, idxCycle)) continue;
+      if (headerMatched && cols.length <= maxRequiredIdx) continue;
 
       const name = (cols[idxStation] || '').trim();
-      const ct = parseFiniteNum(cols[idxCycle]);
-      if (!name || ct === null || ct <= 0) continue;
+      let ctMin = idxCycleMin !== -1 ? parseFiniteNum(cols[idxCycleMin]) : null;
+      let ctSec = idxCycleSec !== -1 ? parseFiniteNum(cols[idxCycleSec]) : null;
+      if (ctMin !== null && ctMin > 0) {
+        ctSec = Math.round(ctMin * 60 * 1e6) / 1e6;
+      } else if (ctSec !== null && ctSec > 0) {
+        ctMin = ctSec / 60;
+      } else {
+        continue;
+      }
+      if (!name) continue;
 
       const brk = idxBreakdown >= 0 && idxBreakdown < cols.length ? toNonNeg(cols[idxBreakdown]) : 0;
       const chg = idxChangeover >= 0 && idxChangeover < cols.length ? toNonNeg(cols[idxChangeover]) : 0;
@@ -860,7 +1005,8 @@
 
       stations.push({
         name: name,
-        cycleMin: ct,
+        cycleMin: ctMin,
+        cycleSec: ctSec,
         breakdownMin: brk,
         changeoverMin: chg,
         defects: def,
