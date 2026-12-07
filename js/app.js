@@ -122,6 +122,26 @@
         throughput: 60,
         wipBefore: 600,
         wipAfter: 240
+      },
+      smed: {
+        changeoversPerDay: 4,
+        workingDaysPerYear: 250,
+        tasks: [
+          { name: 'Fetch die and tools', minutes: 12, tag: 'External' },
+          { name: 'Pre-heat die', minutes: 24, tag: 'External' },
+          { name: 'Stage bolts/clamps/material', minutes: 12, tag: 'External' },
+          { name: 'Preset die height gauge', minutes: 8, tag: 'External' },
+          { name: 'Remove old die', minutes: 3, tag: 'Internal' },
+          { name: 'Clean bolster', minutes: 2, tag: 'Internal' },
+          { name: 'Position new die', minutes: 2, tag: 'Internal' },
+          { name: 'Clamp with bolts', minutes: 6, tag: 'Internal' },
+          { name: 'Trial runs and adjustments', minutes: 5, tag: 'Internal' },
+          { name: 'First-piece inspection', minutes: 1, tag: 'Internal' }
+        ],
+        improvements: [
+          { taskIndex: 7, taskName: 'Clamp with bolts', newMinutes: 1, note: 'Quarter-turn cam locks' },
+          { taskIndex: 8, taskName: 'Trial runs and adjustments', newMinutes: 0, note: 'Positive stop pins' }
+        ]
       }
     };
   }
@@ -178,6 +198,14 @@
       parsed.littlesLaw = def.littlesLaw;
     } else {
       parsed.littlesLaw = Object.assign({}, def.littlesLaw, parsed.littlesLaw);
+    }
+    if (!parsed.smed || typeof parsed.smed !== 'object' || !Array.isArray(parsed.smed.tasks)) {
+      parsed.smed = def.smed;
+    } else {
+      parsed.smed = Object.assign({}, def.smed, parsed.smed);
+      if (!Array.isArray(parsed.smed.improvements)) {
+        parsed.smed.improvements = def.smed.improvements;
+      }
     }
 
     return parsed;
@@ -385,6 +413,7 @@
   let chartToc = null;
   let chartKb = null;
   let chartLl = null;
+  let chartSmed = null;
 
   function destroyChart(ch) {
     if (ch) ch.destroy();
@@ -646,6 +675,7 @@
     const kbRes = Calc.computeKanban(state.kanban);
     const llBefore = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipBefore });
     const llAfter = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipAfter });
+    const smedRes = Calc.computeSMED(state.smed);
 
     // 1. Top KPI Strip
     document.getElementById('kpi-oee').textContent = (oeeRes.OEE * 100).toFixed(1) + '%';
@@ -672,9 +702,10 @@
     renderTOC(tocRes);
     renderKanban(kbRes);
     renderLittlesLaw(llBefore, llAfter);
+    renderSMED(smedRes);
     renderDataTab();
     runValidationSuite();
-    renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter);
+    renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter, smedRes);
 
     saveState();
   }
@@ -1532,6 +1563,242 @@
   }
 
   // ===========================================================================
+  // TAB 8: SMED CHANGEOVER REDUCTION
+  // ===========================================================================
+
+  function renderSMED(smedRes) {
+    setInputValueSafe('smed-per-day', state.smed.changeoversPerDay);
+    setInputValueSafe('smed-days-yr', state.smed.workingDaysPerYear);
+
+    const tasksTbody = document.getElementById('smed-tasks-tbody');
+    const editingTasks = document.activeElement && tasksTbody.contains(document.activeElement);
+    const existingTaskRows = tasksTbody.querySelectorAll('tr[data-smed-task]');
+
+    if (editingTasks && existingTaskRows.length === smedRes.tasks.length) {
+      smedRes.tasks.forEach(function (t, idx) {
+        const netCell = existingTaskRows[idx].querySelector('.smed-net-int');
+        if (netCell) {
+          netCell.textContent = t.tag === 'External' ? '0.0 (Ext)' : t.afterMin.toFixed(1) + (t.improved ? '*' : '');
+          netCell.className = 'smed-net-int font-mono tabular-nums ' +
+            (t.tag === 'External' ? 'text-blue-700' : (t.improved ? 'font-bold text-emerald-700' : 'text-slate-700'));
+        }
+      });
+    } else {
+      tasksTbody.innerHTML = smedRes.tasks.map(function (t, idx) {
+        const netLabel = t.tag === 'External' ? '0.0 (Ext)' : t.afterMin.toFixed(1) + (t.improved ? '*' : '');
+        const netClass = t.tag === 'External'
+          ? 'text-blue-700'
+          : (t.improved ? 'font-bold text-emerald-700' : 'text-slate-700');
+        return `
+          <tr data-smed-task="${idx}">
+            <td class="font-mono text-slate-500">${idx + 1}</td>
+            <td><input type="text" value="${escapeHtml(t.name)}" data-smed-t="${idx}" aria-label="Changeover task ${idx + 1} name" class="smed-task-name input-sm w-44 font-sans" /></td>
+            <td><input type="number" min="0" step="0.5" value="${t.beforeMin}" data-smed-t="${idx}" aria-label="Changeover task ${idx + 1} minutes" class="smed-task-min input-sm w-16" /></td>
+            <td>
+              <select data-smed-t="${idx}" aria-label="Changeover task ${idx + 1} tag" class="smed-task-tag input-sm font-sans">
+                <option value="Internal" ${t.tag === 'Internal' ? 'selected' : ''}>Internal</option>
+                <option value="External" ${t.tag === 'External' ? 'selected' : ''}>External</option>
+              </select>
+            </td>
+            <td class="smed-net-int font-mono tabular-nums ${netClass}">${netLabel}</td>
+            <td style="text-align:right;"><button type="button" data-smed-del="${idx}" class="rpw-del-btn" title="Remove task">×</button></td>
+          </tr>
+        `;
+      }).join('');
+
+      tasksTbody.querySelectorAll('.smed-task-name').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          const i = Number(inp.dataset.smedT);
+          const nextName = inp.value.trim();
+          state.smed.tasks[i].name = nextName || ('Task ' + (i + 1));
+          state.smed.improvements.forEach(function (imp) {
+            if (imp.taskIndex === i) imp.taskName = state.smed.tasks[i].name;
+          });
+          renderAll();
+        });
+      });
+
+      tasksTbody.querySelectorAll('.smed-task-min').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          const i = Number(inp.dataset.smedT);
+          const v = Calc.parseFiniteNum(inp.value);
+          if (v !== null && v >= 0) {
+            state.smed.tasks[i].minutes = v;
+            renderAll();
+          }
+        });
+      });
+
+      tasksTbody.querySelectorAll('.smed-task-tag').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+          const i = Number(sel.dataset.smedT);
+          state.smed.tasks[i].tag = sel.value === 'External' ? 'External' : 'Internal';
+          renderAll();
+        });
+      });
+
+      tasksTbody.querySelectorAll('[data-smed-del]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const delIdx = Number(btn.dataset.smedDel);
+          if (state.smed.tasks.length <= 1) {
+            showToast('At least one changeover task is required.');
+            return;
+          }
+          state.smed.tasks.splice(delIdx, 1);
+          state.smed.improvements = state.smed.improvements
+            .filter(function (imp) { return imp.taskIndex !== delIdx; })
+            .map(function (imp) {
+              const next = Object.assign({}, imp);
+              if (typeof next.taskIndex === 'number' && next.taskIndex > delIdx) {
+                next.taskIndex -= 1;
+              }
+              return next;
+            });
+          renderAll();
+        });
+      });
+    }
+
+    const impsTbody = document.getElementById('smed-improvements-tbody');
+    const editingImps = document.activeElement && impsTbody.contains(document.activeElement);
+    const existingImpRows = impsTbody.querySelectorAll('tr[data-smed-imp]');
+
+    if (!(editingImps && existingImpRows.length === state.smed.improvements.length)) {
+      if (state.smed.improvements.length === 0) {
+        impsTbody.innerHTML = '<tr><td colspan="4" class="font-sans text-xs text-slate-500">No improvement overrides yet. Click "+ Add Improvement" to set a reduced task time.</td></tr>';
+      } else {
+        impsTbody.innerHTML = state.smed.improvements.map(function (imp, impIdx) {
+          const matchedTaskIdx = Number.isInteger(imp.taskIndex) && imp.taskIndex >= 0 && imp.taskIndex < state.smed.tasks.length
+            ? imp.taskIndex
+            : Math.max(0, state.smed.tasks.findIndex(function (t) {
+                return imp.taskName && t.name.toLowerCase() === String(imp.taskName).trim().toLowerCase();
+              }));
+          const optionsHtml = state.smed.tasks.map(function (t, tIdx) {
+            const label = `${tIdx + 1}. ${t.name} (${t.minutes}m, ${t.tag})`;
+            return `<option value="${tIdx}" ${tIdx === matchedTaskIdx ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+          }).join('');
+          return `
+            <tr data-smed-imp="${impIdx}">
+              <td>
+                <select data-imp-i="${impIdx}" aria-label="Improvement ${impIdx + 1} target task" class="smed-imp-task input-sm w-44 font-sans">${optionsHtml}</select>
+              </td>
+              <td><input type="number" min="0" step="0.5" value="${imp.newMinutes}" data-imp-i="${impIdx}" aria-label="Improvement ${impIdx + 1} new minutes" class="smed-imp-min input-sm w-16" /></td>
+              <td><input type="text" value="${escapeHtml(imp.note || '')}" data-imp-i="${impIdx}" aria-label="Improvement ${impIdx + 1} note" placeholder="Tooling / fix" class="smed-imp-note input-sm w-32 font-sans" /></td>
+              <td style="text-align:right;"><button type="button" data-imp-del="${impIdx}" class="rpw-del-btn" title="Remove improvement">×</button></td>
+            </tr>
+          `;
+        }).join('');
+
+        impsTbody.querySelectorAll('.smed-imp-task').forEach(function (sel) {
+          sel.addEventListener('change', function () {
+            const idx = Number(sel.dataset.impI);
+            const tIdx = Number(sel.value);
+            state.smed.improvements[idx].taskIndex = tIdx;
+            if (state.smed.tasks[tIdx]) {
+              state.smed.improvements[idx].taskName = state.smed.tasks[tIdx].name;
+            }
+            renderAll();
+          });
+        });
+
+        impsTbody.querySelectorAll('.smed-imp-min').forEach(function (inp) {
+          inp.addEventListener('input', function () {
+            const idx = Number(inp.dataset.impI);
+            const v = Calc.parseFiniteNum(inp.value);
+            if (v !== null && v >= 0) {
+              state.smed.improvements[idx].newMinutes = v;
+              renderAll();
+            }
+          });
+        });
+
+        impsTbody.querySelectorAll('.smed-imp-note').forEach(function (inp) {
+          inp.addEventListener('change', function () {
+            const idx = Number(inp.dataset.impI);
+            state.smed.improvements[idx].note = inp.value.trim();
+            renderAll();
+          });
+        });
+
+        impsTbody.querySelectorAll('[data-imp-del]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const idx = Number(btn.dataset.impDel);
+            state.smed.improvements.splice(idx, 1);
+            renderAll();
+          });
+        });
+      }
+    }
+
+    document.getElementById('smed-val-before').textContent = `${smedRes.totalBeforeMin.toFixed(1)} min`;
+    document.getElementById('smed-sub-before').textContent = `${smedRes.totalTasks} tasks (baseline)`;
+    document.getElementById('smed-val-ext').textContent = `${smedRes.externalCount} / ${smedRes.totalTasks}`;
+    document.getElementById('smed-sub-ext').textContent = `${smedRes.externalPct.toFixed(1)}% · ${smedRes.externalBeforeMin.toFixed(1)}m offline`;
+    document.getElementById('smed-val-conv').textContent = `${smedRes.afterConversionMin.toFixed(1)} min`;
+    document.getElementById('smed-val-after').textContent = `${smedRes.afterImprovementsMin.toFixed(1)} min`;
+    document.getElementById('smed-val-saved-min').textContent = `${smedRes.minutesSaved.toFixed(1)} min`;
+    document.getElementById('smed-val-saved-pct').textContent = `${smedRes.percentSaved.toFixed(1)}%`;
+    document.getElementById('smed-val-hours').textContent = `${Number(smedRes.hoursRecoveredPerYear.toFixed(1)).toLocaleString()} h`;
+    document.getElementById('smed-sub-hours').textContent = `${smedRes.changeoversPerDay}/day × ${smedRes.workingDaysPerYear} days`;
+    document.getElementById('smed-val-epq').textContent = `${smedRes.epqReductionPct.toFixed(1)}%`;
+
+    const extNames = smedRes.tasks
+      .filter(function (t) { return t.tag === 'External'; })
+      .map(function (t) { return `${t.name} (${t.beforeMin}m)`; })
+      .join(' + ') || 'None';
+    const convTerms = smedRes.tasks
+      .filter(function (t) { return t.tag === 'Internal'; })
+      .map(function (t) { return `${t.beforeMin}m`; })
+      .join(' + ') || '0m';
+    const impTerms = smedRes.tasks
+      .filter(function (t) { return t.tag === 'Internal'; })
+      .map(function (t) { return t.improved ? `${t.afterMin}m*` : `${t.afterMin}m`; })
+      .join(' + ') || '0m';
+    const impList = smedRes.appliedImprovements.length > 0
+      ? smedRes.appliedImprovements.map(function (im) {
+          return `${im.taskName}: ${im.fromMin}m → ${im.newMinutes}m (${im.tag})`;
+        }).join('; ')
+      : 'None';
+    const epqRatio = smedRes.totalBeforeMin > 0 ? smedRes.afterImprovementsMin / smedRes.totalBeforeMin : 0;
+
+    document.getElementById('smed-math-panel').textContent = [
+      `Total Stoppage Before  = ∑(all tasks) = ${smedRes.totalBeforeMin.toFixed(1)} min (${smedRes.totalTasks} tasks)`,
+      `Moved to External      = ${smedRes.externalCount} / ${smedRes.totalTasks} = ${smedRes.externalPct.toFixed(1)}% → ${extNames} (${smedRes.externalBeforeMin.toFixed(1)} min offline)`,
+      `Internal After Conv.   = ${convTerms} = ${smedRes.afterConversionMin.toFixed(1)} min`,
+      `Improvements Applied   = ${impList}`,
+      `Internal After Imprv.  = ${impTerms} = ${smedRes.afterImprovementsMin.toFixed(1)} min`,
+      `Time Saved             = ${smedRes.totalBeforeMin.toFixed(1)} − ${smedRes.afterImprovementsMin.toFixed(1)} = ${smedRes.minutesSaved.toFixed(1)} min (${smedRes.percentSaved.toFixed(1)}%)`,
+      `Hours Recovered / Year = (${smedRes.minutesSaved.toFixed(1)} min × ${smedRes.changeoversPerDay}/day × ${smedRes.workingDaysPerYear} days) / 60 = ${smedRes.hoursRecoveredPerYear.toFixed(1)} h/yr`,
+      `EPQ Lot-Size Reduction = 1 − √(${smedRes.afterImprovementsMin.toFixed(1)} / ${smedRes.totalBeforeMin.toFixed(1)}) = 1 − √${epqRatio.toFixed(4)} = ${smedRes.epqReductionPct.toFixed(1)}%`
+    ].join('\n');
+
+    destroyChart(chartSmed);
+    chartSmed = new Chart(document.getElementById('chart-smed'), {
+      type: 'bar',
+      data: {
+        labels: ['Before (Baseline)', 'After Conversion (Stage 1)', 'After Improvements (Stage 2)'],
+        datasets: [{
+          label: 'Machine Stoppage (min)',
+          data: [
+            Number(smedRes.totalBeforeMin.toFixed(2)),
+            Number(smedRes.afterConversionMin.toFixed(2)),
+            Number(smedRes.afterImprovementsMin.toFixed(2))
+          ],
+          backgroundColor: ['#475569', '#d97706', '#10b981'],
+          borderRadius: 6
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y: { beginAtZero: true, title: { display: true, text: 'Minutes Stopped' } }
+        }
+      }
+    });
+  }
+
+  // ===========================================================================
   // TAB 7: DATA & CSV (WITH DOWNTIME_REASON SUPPORT)
   // ===========================================================================
 
@@ -1751,7 +2018,7 @@
     }).join('');
   }
 
-  function renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter) {
+  function renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter, smedRes) {
     lastPrintSnapshot = {
       oeeRes: oeeRes,
       bnRes: bnRes,
@@ -1759,7 +2026,8 @@
       tocRes: tocRes,
       kbRes: kbRes,
       llBefore: llBefore,
-      llAfter: llAfter
+      llAfter: llAfter,
+      smedRes: smedRes
     };
 
     document.getElementById('print-date').textContent = 'Date: ' + new Date().toISOString().slice(0, 10);
@@ -1794,11 +2062,15 @@
 
     const bLt = llBefore && llBefore.valid ? llBefore.leadTime.toFixed(2) : '0.00';
     const aLt = llAfter && llAfter.valid ? llAfter.leadTime.toFixed(2) : '0.00';
+    const smedLine = smedRes
+      ? `\nSMED/EPQ: ${smedRes.totalBeforeMin.toFixed(0)}m->${smedRes.afterImprovementsMin.toFixed(0)}m (${smedRes.percentSaved.toFixed(1)}% cut) | ${smedRes.hoursRecoveredPerYear.toFixed(0)} h/yr | EPQ -${smedRes.epqReductionPct.toFixed(1)}%`
+      : '';
     document.getElementById('print-oee-summary').textContent =
       `OEE     : A=${(oeeRes.A * 100).toFixed(1)}% P=${(oeeRes.P * 100).toFixed(1)}% Q=${(oeeRes.Q * 100).toFixed(1)}% | Planned=${oeeRes.plannedTime}m Run=${oeeRes.runTime}m\n` +
       `Takt/BN : Takt=${bnRes.taktSec.toFixed(1)}s | BN=${bnRes.bottleneck.cycleSec.toFixed(1)}s | Cap=${bnRes.shiftCapacity}u | Gap=${bnRes.capacityGap}u\n` +
       `RPW/TOC : RPW Min=${rpwRes.nMin}, Actual=${rpwRes.nActual}, SI=${rpwRes.smoothnessIndex.toFixed(2)} | TOC Optimal=$${formatMoney(tocRes.optimal.totalT)}/wk\n` +
-      `Pull/WIP: Kanban=${kbRes.cards} cards (max ${kbRes.cards * state.kanban.binSize}u) | Little's Law=${bLt}h -> ${aLt}h`;
+      `Pull/WIP: Kanban=${kbRes.cards} cards (max ${kbRes.cards * state.kanban.binSize}u) | Little's Law=${bLt}h -> ${aLt}h` +
+      smedLine;
 
     refreshPrintCharts();
   }
@@ -1818,6 +2090,21 @@
     const btn = document.querySelector('.tab-btn[data-tab="' + tabId + '"]');
     if (panel) panel.classList.remove('hidden');
     if (btn) btn.classList.add('active');
+
+    const tabCharts = {
+      oee: [chartOeeTree, chartOeePareto],
+      bottleneck: [chartBn],
+      balancing: [chartRpw],
+      toc: [chartToc],
+      kanban: [chartKb],
+      'littles-law': [chartLl],
+      smed: [chartSmed]
+    }[tabId];
+    if (tabCharts) {
+      tabCharts.forEach(function (ch) {
+        if (ch && typeof ch.resize === 'function') ch.resize();
+      });
+    }
   }
 
   document.querySelectorAll('.tab-btn').forEach(function (btn) {
@@ -2005,6 +2292,51 @@
         renderAll();
       }
     });
+  });
+
+  // SMED inputs and add buttons
+  document.getElementById('smed-per-day').addEventListener('input', function (e) {
+    const v = Calc.parseFiniteNum(e.target.value);
+    if (v !== null && v >= 0) {
+      state.smed.changeoversPerDay = v;
+      renderAll();
+    }
+  });
+
+  document.getElementById('smed-days-yr').addEventListener('input', function (e) {
+    const v = Calc.parseFiniteNum(e.target.value);
+    if (v !== null && v >= 0) {
+      state.smed.workingDaysPerYear = v;
+      renderAll();
+    }
+  });
+
+  document.getElementById('btn-smed-add-task').addEventListener('click', function () {
+    state.smed.tasks.push({
+      name: 'Task ' + (state.smed.tasks.length + 1),
+      minutes: 4,
+      tag: 'Internal'
+    });
+    renderAll();
+    showToast('Added changeover task.');
+  });
+
+  document.getElementById('btn-smed-add-imp').addEventListener('click', function () {
+    if (state.smed.tasks.length === 0) {
+      showToast('Add a changeover task first.');
+      return;
+    }
+    const intIdx = state.smed.tasks.findIndex(function (t) { return t.tag === 'Internal'; });
+    const targetIdx = intIdx >= 0 ? intIdx : 0;
+    const t = state.smed.tasks[targetIdx];
+    state.smed.improvements.push({
+      taskIndex: targetIdx,
+      taskName: t.name,
+      newMinutes: Math.max(0, Math.round(t.minutes / 2)),
+      note: ''
+    });
+    renderAll();
+    showToast('Added SMED improvement row.');
   });
 
   // CSV & Buttons

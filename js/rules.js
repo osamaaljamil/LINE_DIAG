@@ -64,9 +64,9 @@
       title: 'Long changeovers',
       shortHint: 'Extended setup times reducing planned production time',
       questions: [
+        'Can setup elements (fetching dies, pre-heating, staging tools) be separated from machine-stopped internal time (SMED)?',
         'Are you switching frequently among SKUs with different margins and constraint minutes?',
-        'Do changeovers consume more than 10% of Planned Production Time?',
-        'Could reprioritizing SKUs by Throughput per constraint minute free capacity?'
+        'Do changeovers consume more than 10% of Planned Production Time?'
       ]
     }
   ];
@@ -269,19 +269,31 @@
 
     // Branch 5: Long changeovers
     if (branchId === 'changeover') {
-      // Rule T-CHG-1: Multi-SKU switching / margin vs bottleneck time -> TOC Product Mix
-      if (q0 === 'yes' || q2 === 'yes') {
+      // Rule T-CHG-1: Setup elements can be separated or shortened -> SMED Changeover
+      if (q0 === 'yes') {
+        return {
+          branchId: branchId,
+          targetTab: 'smed',
+          methodName: 'SMED Changeover Reduction (Internal → External & EPQ)',
+          pathLabel: 'Long changeovers → SMED Changeover',
+          why: 'Moving preparatory steps External before machine stop cuts changeover downtime immediately without capital spend, and reducing setup time shrinks EPQ batch sizes.',
+          prefillSummary: 'Opened SMED Changeover to classify Internal vs. External setup tasks, apply task time improvements, and quantify annual hours recovered.',
+          prefills: {}
+        };
+      }
+      // Rule T-CHG-2: Multi-SKU switching / margin vs bottleneck time -> TOC Product Mix
+      if (q1 === 'yes') {
         return {
           branchId: branchId,
           targetTab: 'toc',
           methodName: 'TOC Product Mix (Setup & Constraint Priority)',
           pathLabel: 'Long changeovers → TOC Mix',
-          why: 'Before cutting setup times, ensure scarce bottleneck setups are not spent building low Throughput/minute margin-trap SKUs.',
+          why: 'Before cutting setup times further, ensure scarce bottleneck setups are not spent building low Throughput/minute margin-trap SKUs.',
           prefillSummary: 'Opened TOC Product Mix comparing Throughput/min plan vs. Unit-Margin plan.',
           prefills: {}
         };
       }
-      // Rule T-CHG-2: Changeover Availability loss quantification -> OEE Loss Tree
+      // Rule T-CHG-3: Changeover Availability loss quantification -> OEE Loss Tree
       return {
         branchId: branchId,
         targetTab: 'oee',

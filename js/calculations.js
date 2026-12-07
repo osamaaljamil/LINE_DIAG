@@ -1220,6 +1220,142 @@
   }
 
   // ===========================================================================
+  // 8. SMED CHANGEOVER ANALYSIS & EPQ LOT-SIZE IMPACT
+  // ===========================================================================
+
+  /**
+   * Compute Single-Minute Exchange of Die (SMED) changeover metrics.
+   *
+   * Evaluates baseline stoppage time, Stage 1 conversion of Internal tasks
+   * to External offline preparation, Stage 2 internal task time improvements,
+   * annual capacity hours recovered, and EPQ lot-size reduction.
+   *
+   * @param {Object} input
+   * @param {Array<{name: string, minutes: number, tag: string}>} input.tasks
+   * @param {Array<{taskIndex?: number, taskName?: string, newMinutes: number, note?: string}>} [input.improvements]
+   * @param {number} [input.changeoversPerDay=0]
+   * @param {number} [input.workingDaysPerYear=0]
+   * @returns {Object}
+   */
+  function computeSMED(input) {
+    const src = input && typeof input === 'object' ? input : {};
+    const rawTasks = Array.isArray(src.tasks) ? src.tasks : [];
+    const rawImprovements = Array.isArray(src.improvements) ? src.improvements : [];
+
+    const coDayNum = parseFiniteNum(src.changeoversPerDay);
+    const changeoversPerDay = coDayNum !== null && coDayNum >= 0 ? coDayNum : 0;
+    const daysNum = parseFiniteNum(src.workingDaysPerYear);
+    const workingDaysPerYear = daysNum !== null && daysNum >= 0 ? daysNum : 0;
+
+    // Normalize baseline tasks and Internal / External tags
+    const tasks = rawTasks.map(function (t, idx) {
+      const name = t && typeof t.name === 'string' && t.name.trim() !== ''
+        ? t.name.trim()
+        : 'Task ' + (idx + 1);
+      const rawTag = t && typeof t.tag === 'string' ? t.tag.trim().toLowerCase() : 'internal';
+      const tag = rawTag === 'external' ? 'External' : 'Internal';
+      const beforeMin = toNonNeg(t ? t.minutes : 0);
+      return {
+        index: idx,
+        name: name,
+        tag: tag,
+        beforeMin: beforeMin,
+        afterMin: beforeMin,
+        improved: false,
+        improvementNote: ''
+      };
+    });
+
+    // Apply improvement rows to matching task (by valid taskIndex, else exact case-insensitive taskName)
+    const appliedImprovements = [];
+    rawImprovements.forEach(function (imp, impIdx) {
+      if (!imp || typeof imp !== 'object') return;
+      const newMinParsed = parseFiniteNum(imp.newMinutes);
+      if (newMinParsed === null || newMinParsed < 0) return;
+
+      let targetIdx = -1;
+      const idxParsed = parseFiniteNum(imp.taskIndex);
+      if (idxParsed !== null && Number.isInteger(idxParsed) && idxParsed >= 0 && idxParsed < tasks.length) {
+        targetIdx = idxParsed;
+      } else if (typeof imp.taskName === 'string' && imp.taskName.trim() !== '') {
+        const needle = imp.taskName.trim().toLowerCase();
+        targetIdx = tasks.findIndex(function (t) {
+          return t.name.toLowerCase() === needle;
+        });
+      }
+      if (targetIdx === -1) return;
+
+      const targetTask = tasks[targetIdx];
+      const prevMin = targetTask.afterMin;
+      targetTask.afterMin = newMinParsed;
+      targetTask.improved = newMinParsed !== targetTask.beforeMin;
+      if (typeof imp.note === 'string' && imp.note.trim() !== '') {
+        targetTask.improvementNote = imp.note.trim();
+      }
+      appliedImprovements.push({
+        improvementIndex: impIdx,
+        taskIndex: targetIdx,
+        taskName: targetTask.name,
+        tag: targetTask.tag,
+        fromMin: prevMin,
+        newMinutes: newMinParsed,
+        note: imp.note ? String(imp.note).trim() : ''
+      });
+    });
+
+    const totalTasks = tasks.length;
+    let totalBeforeMin = 0;
+    let externalCount = 0;
+    let externalBeforeMin = 0;
+    let afterConversionMin = 0;
+    let afterImprovementsMin = 0;
+
+    tasks.forEach(function (t) {
+      totalBeforeMin += t.beforeMin;
+      if (t.tag === 'External') {
+        externalCount += 1;
+        externalBeforeMin += t.beforeMin;
+      } else {
+        afterConversionMin += t.beforeMin;
+        afterImprovementsMin += t.afterMin;
+      }
+    });
+
+    const internalCount = totalTasks - externalCount;
+    const externalPct = totalTasks > 0 ? (externalCount / totalTasks) * 100 : 0;
+    const conversionSavedMin = totalBeforeMin - afterConversionMin;
+    const improvementSavedMin = afterConversionMin - afterImprovementsMin;
+    const minutesSaved = totalBeforeMin - afterImprovementsMin;
+    const percentSaved = totalBeforeMin > 0 ? (minutesSaved / totalBeforeMin) * 100 : 0;
+    const hoursRecoveredPerYear = (minutesSaved * changeoversPerDay * workingDaysPerYear) / 60;
+    const epqRatio = totalBeforeMin > 0 ? Math.max(0, afterImprovementsMin) / totalBeforeMin : 0;
+    const epqReduction = totalBeforeMin > 0 ? 1 - Math.sqrt(epqRatio) : 0;
+    const epqReductionPct = epqReduction * 100;
+
+    return {
+      tasks: tasks,
+      appliedImprovements: appliedImprovements,
+      totalTasks: totalTasks,
+      externalCount: externalCount,
+      internalCount: internalCount,
+      externalPct: externalPct,
+      externalBeforeMin: externalBeforeMin,
+      totalBeforeMin: totalBeforeMin,
+      afterConversionMin: afterConversionMin,
+      afterImprovementsMin: afterImprovementsMin,
+      conversionSavedMin: conversionSavedMin,
+      improvementSavedMin: improvementSavedMin,
+      minutesSaved: minutesSaved,
+      percentSaved: percentSaved,
+      changeoversPerDay: changeoversPerDay,
+      workingDaysPerYear: workingDaysPerYear,
+      hoursRecoveredPerYear: hoursRecoveredPerYear,
+      epqReduction: epqReduction,
+      epqReductionPct: epqReductionPct
+    };
+  }
+
+  // ===========================================================================
   // PUBLIC EXPORT
   // ===========================================================================
   const api = {
@@ -1233,7 +1369,8 @@
     computeBottleneck: computeBottleneck,
     computeRPW: computeRPW,
     computeTOC: computeTOC,
-    parseStationCsv: parseStationCsv
+    parseStationCsv: parseStationCsv,
+    computeSMED: computeSMED
   };
 
   if (globalScope && typeof globalScope === 'object') {

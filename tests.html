@@ -599,7 +599,8 @@
           const rWipLl = Rules.resolveTriageRoute('wip', { 0: 'yes', 1: 'no', 2: 'no' }, ctx);
           const rWipRpw = Rules.resolveTriageRoute('wip', { 0: 'no', 1: 'no', 2: 'yes' }, ctx);
           const rStops = Rules.resolveTriageRoute('stops', { 0: 'yes', 1: 'yes', 2: 'yes' }, ctx);
-          const rChg = Rules.resolveTriageRoute('changeover', { 0: 'yes', 1: 'yes', 2: 'yes' }, ctx);
+          const rChgSmed = Rules.resolveTriageRoute('changeover', { 0: 'yes', 1: 'no', 2: 'yes' }, ctx);
+          const rChgToc = Rules.resolveTriageRoute('changeover', { 0: 'no', 1: 'yes', 2: 'no' }, ctx);
 
           const pass =
             rOutBn && rOutBn.targetTab === 'bottleneck' && rOutBn.prefills.bnAvailableSec === 27000 &&
@@ -607,14 +608,15 @@
             rWipLl && rWipLl.targetTab === 'littles-law' && rWipLl.prefills.littlesLaw.throughput > 0 &&
             rWipRpw && rWipRpw.targetTab === 'balancing' && rWipRpw.prefills.rpwTaktSec === 84 &&
             rStops && rStops.targetTab === 'oee' &&
-            rChg && rChg.targetTab === 'toc';
+            rChgSmed && rChgSmed.targetTab === 'smed' &&
+            rChgToc && rChgToc.targetTab === 'toc';
 
           cases.push({
             id: 'triage-routing-rules',
             title: 'Symptom Triage Decision Tree & Prefills (All Modules)',
             pass: pass,
-            expected: 'output->bottleneck, wip->kanban / littles-law / balancing, stops->oee, changeover->toc with prefills',
-            actual: `out=${rOutBn ? rOutBn.targetTab : 'n/a'}, wipKb=${rWipKb ? rWipKb.targetTab : 'n/a'}, wipLl=${rWipLl ? rWipLl.targetTab : 'n/a'}, wipRpw=${rWipRpw ? rWipRpw.targetTab : 'n/a'}, stops=${rStops ? rStops.targetTab : 'n/a'}, chg=${rChg ? rChg.targetTab : 'n/a'}`,
+            expected: 'output->bottleneck, wip->kanban/littles-law/balancing, stops->oee, changeover->smed & toc with prefills',
+            actual: `out=${rOutBn ? rOutBn.targetTab : 'n/a'}, wipKb=${rWipKb ? rWipKb.targetTab : 'n/a'}, wipLl=${rWipLl ? rWipLl.targetTab : 'n/a'}, wipRpw=${rWipRpw ? rWipRpw.targetTab : 'n/a'}, stops=${rStops ? rStops.targetTab : 'n/a'}, chgSmed=${rChgSmed ? rChgSmed.targetTab : 'n/a'}, chgToc=${rChgToc ? rChgToc.targetTab : 'n/a'}`,
             trace: `Prefills verified: bnSec=${rOutBn ? rOutBn.prefills.bnAvailableSec : 0}, kbDem=${rWipKb ? rWipKb.prefills.kanban.shiftDemand : 0}, llTH=${rWipLl ? rWipLl.prefills.littlesLaw.throughput : 0}, rpwTakt=${rWipRpw ? rWipRpw.prefills.rpwTaktSec : 0}`
           });
         })();
@@ -641,6 +643,64 @@
               ? `All 6 rejected cleanly (e.g. "${unclosedQuoteRes.error}" / "${badNumRes.error}")`
               : 'At least one malformed CSV was not rejected with an error',
             trace: `Empty="${emptyRes.error}" | BadHeader="${badHeadersRes.error}" | Neg="${negCycleRes.error}"`
+          });
+        })();
+
+        // 17. SMED Changeover Module Benchmark (Step 7)
+        (function () {
+          const allInternalTasks = [
+            { name: 'Fetch die and tools', minutes: 12, tag: 'Internal' },
+            { name: 'Pre-heat die', minutes: 24, tag: 'Internal' },
+            { name: 'Stage bolts/clamps/material', minutes: 12, tag: 'Internal' },
+            { name: 'Preset die height gauge', minutes: 8, tag: 'Internal' },
+            { name: 'Remove old die', minutes: 3, tag: 'Internal' },
+            { name: 'Clean bolster', minutes: 2, tag: 'Internal' },
+            { name: 'Position new die', minutes: 2, tag: 'Internal' },
+            { name: 'Clamp with bolts', minutes: 6, tag: 'Internal' },
+            { name: 'Trial runs and adjustments', minutes: 5, tag: 'Internal' },
+            { name: 'First-piece inspection', minutes: 1, tag: 'Internal' }
+          ];
+          const baseline = Calc.computeSMED({
+            tasks: allInternalTasks,
+            improvements: [],
+            changeoversPerDay: 4,
+            workingDaysPerYear: 250
+          });
+
+          const externalizedTasks = allInternalTasks.map(function (t, i) {
+            return { name: t.name, minutes: t.minutes, tag: i < 4 ? 'External' : 'Internal' };
+          });
+          const res = Calc.computeSMED({
+            tasks: externalizedTasks,
+            improvements: [
+              { taskName: 'Clamp with bolts', newMinutes: 1 },
+              { taskName: 'Trial runs and adjustments', newMinutes: 0 }
+            ],
+            changeoversPerDay: 4,
+            workingDaysPerYear: 250
+          });
+
+          const pass =
+            baseline.totalBeforeMin === 75 &&
+            baseline.externalCount === 0 &&
+            res.totalBeforeMin === 75 &&
+            res.externalCount === 4 &&
+            res.totalTasks === 10 &&
+            Math.abs(res.externalPct - 40.0) < 0.05 &&
+            res.afterConversionMin === 19 &&
+            res.afterImprovementsMin === 9 &&
+            res.minutesSaved === 66 &&
+            Math.abs(res.percentSaved - 88.0) < 0.05 &&
+            Math.abs(res.hoursRecoveredPerYear - 1100.0) < 0.05 &&
+            Math.abs(res.epqReductionPct - 65.4) < 0.1;
+
+          cases.push({
+            id: 'smed-benchmark',
+            title: 'SMED Changeover Benchmark (10 Tasks, Externalize + Improvements + EPQ)',
+            pass: pass,
+            expected: 'Before=75m, External=4/10 (40%), After Conv=19m, After Imprv=9m, Saved=66m (88.0%), 1,100 h/yr, EPQ cut=65.4%',
+            actual: `Before=${res.totalBeforeMin}m, External=${res.externalCount}/${res.totalTasks} (${res.externalPct.toFixed(1)}%), After Conv=${res.afterConversionMin}m, After Imprv=${res.afterImprovementsMin}m, Saved=${res.minutesSaved}m (${res.percentSaved.toFixed(1)}%), ${res.hoursRecoveredPerYear.toFixed(1)} h/yr, EPQ cut=${res.epqReductionPct.toFixed(1)}%`,
+            trace: `Baseline int=${baseline.afterConversionMin}m | Saved=(75-9)/75=88.0% | Hours=(66*4*250)/60=1100.0 | EPQ=1-sqrt(9/75)=${res.epqReductionPct.toFixed(3)}%`
           });
         })();
 
